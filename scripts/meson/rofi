@@ -1,6 +1,9 @@
 #!/bin/bash
 
-PkgHome="https://github.com/davatorium/rofi/tags"
+PkgHome=(
+    "https://github.com/davatorium/rofi/tags"
+    "https://davatorium.github.io/rofi/"
+)
 
 pkg_pre_configure() {
     #[submodule "libgwater"]
