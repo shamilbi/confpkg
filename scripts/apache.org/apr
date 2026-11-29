@@ -1,6 +1,6 @@
 #!/bin/bash
 
-PkgHome="https://apr.apache.org/download.cgi"
+unset -v pkg_check
 
 ConfigureOpts+=(
     # Slackware
@@ -10,4 +10,3 @@ ConfigureOpts+=(
     --includedir="/usr/include/apr-${VersionArr[0]}"
 )
 CheckOpts=(test)
-pkg_check=

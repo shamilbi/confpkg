@@ -1,6 +1,6 @@
 #!/bin/bash
 
-PkgHome="https://apr.apache.org/download.cgi"
+unset -v pkg_check
 
 ConfigureOpts+=(
     # Slackware
@@ -19,8 +19,6 @@ ConfigureOpts+=(
 )
 
 [[ ! $POSTGRESQL ]] && ConfigureOpts+=(--with-pgsql=no) # specify PostgreSQL location
-
-pkg_check=
 
 pkg_pre_configure() {
     # Slackware
