@@ -1,0 +1,7 @@
+01_add-GCC-hardening.patch
+02_fix-link-order.patch
+03_format-strings.patch
+04_remove_register_keyword.patch
+05_fix_stat_buffer.patch
+06_fix_time_type_mismatch.patch
+07_replace_dep_function.patch

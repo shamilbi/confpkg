@@ -1,0 +1,25 @@
+Description: Removed register keyword for C++17
+Author: Syed Shahrukh Hussain <syed.shahrukh@ossrevival.org>
+
+diff --git a/lib/routines.cpp b/lib/routines.cpp
+index d0ecfac..da2004f 100644
+--- a/lib/routines.cpp
++++ b/lib/routines.cpp
+@@ -262,7 +262,7 @@ const static inline string toString2digits(const double input) {
+ 	return string(output);
+ }
+ const static string humanizeBigNums(const int64_t val, const uint32_t precision) {
+-	const register int64_t absVal = llabs(val);
++	const int64_t absVal = llabs(val);
+ 	if(absVal > (1LL << 60)) {
+ 		return double2StringPrecision(double(val) / (1LL << 60), precision) + "EiB";
+ 	}
+@@ -305,7 +305,7 @@ const static string humanizeBigNums(const uint64_t val, const uint32_t precision
+ 	return double2StringPrecision(val, precision) + "B";
+ }
+ template <typename T> const static inline string humanizeBigNums(const T val, const uint32_t precision) {
+-	const register T absVal = fabs(val);
++	const T absVal = fabs(val);
+ 	if(absVal > (1LL << 60)) {
+ 		return double2StringPrecision(double(val) / (1ULL << 60), precision) + "EiB";
+ 	}

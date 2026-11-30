@@ -1,0 +1,25 @@
+Description: Fix time type mismatch
+Author: Syed Shahrukh Hussain <syed.shahrukh@ossrevival.org>
+
+diff --git a/lib/timeRoutines.cpp b/lib/timeRoutines.cpp
+index 2e5b761..5b796da 100644
+--- a/lib/timeRoutines.cpp
++++ b/lib/timeRoutines.cpp
+@@ -24,7 +24,7 @@
+ #include <sys/time.h>
+ 
+ struct timeWDHMS {
+-	uint32_t weeks, days, hours, minutes;
++	int weeks, days, hours, minutes;
+ 	double seconds;
+ };
+ 
+@@ -182,7 +182,7 @@ const static inline struct timeDiff __time_rel_long(const struct timeDiff &lesse
+ 
+ const static inline struct timeDiff structTM2structTD(struct tm input) {
+ 	const struct timeDiff result = {
+-		tm_sec: input.tm_sec, tm_min: input.tm_min, tm_hour: input.tm_hour,
++		tm_sec: (double)input.tm_sec, tm_min: input.tm_min, tm_hour: input.tm_hour,
+ 		tm_wday: input.tm_mday, tm_week: 0, tm_mon: input.tm_mon,
+ 		tm_year: input.tm_year
+ 	};
