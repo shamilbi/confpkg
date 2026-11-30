@@ -248,9 +248,12 @@ pkg_debian_patch2() {
     if [[ -f $series ]]; then
         while IFS= read -r i; do
             [[ ! $i || $i = \#* ]] && continue
+            [[ -f $i.tmp ]] && continue
+
             echo "--------------------"
             pkg_echo "patch from $i ..."
             patch -p1 <"$d/$i" || return 1
+            touch "$i".tmp
         done <"$series"
     fi
 }
