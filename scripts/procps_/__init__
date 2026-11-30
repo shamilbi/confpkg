@@ -3,6 +3,7 @@
 PkgHome=(
     "https://gitlab.com/procps-ng/procps/-/tags"
     "${DebianSearchURL}procps"
+    "$SlackwareMirrorUrl/a/procps-ng/?C=M&O=D"
 )
 
 # w/o psmisc, procinfo-ng, procinfo
@@ -28,12 +29,17 @@ ConfigureOpts+=(
 )
 
 pkg_pre_configure() {
+    pkg_debian_patch2 || return 1
+
     # Slackware
     # Fix for wide-only ncurses:
     local f1=src/watch.c
     if pkg_create_orig "$f1"; then
         sed 's:<ncursesw/:<:g' -i "$f1"
     fi
+    # Make sure the version number is correct:
+    echo "$Version" >.version
+    echo "$Version" >.tarball-version
 }
 
 pkg_post_install() {
