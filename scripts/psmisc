@@ -1,0 +1,15 @@
+#!/bin/bash
+
+PkgHome="https://gitlab.com/psmisc/psmisc/-/tags"
+
+ConfigureOpts+=(
+    # Slackware
+    --disable-silent-rules
+    --disable-rpath
+)
+
+pkg_post_install() {
+    # Slackware
+    # Move "killall" to the traditional location:
+    ls -d "$Prefix2"/bin/killall | pkg_mv_ln "$DestDir"/bin
+}
