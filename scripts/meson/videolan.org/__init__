@@ -1,6 +1,6 @@
 #!/bin/bash
 
-PkgHome="https://code.videolan.org/videolan/${Name,,}"
+PkgHome="https://code.videolan.org/videolan/${Name,,}/-/tags"
 
 pkg_post_install() {
     # del *.a
