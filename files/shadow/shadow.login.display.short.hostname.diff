@@ -1,0 +1,36 @@
+--- ./lib/loginprompt.c.orig	2025-12-07 09:56:38.535285337 -0600
++++ ./lib/loginprompt.c	2025-12-30 15:59:55.779138174 -0600
+@@ -76,6 +76,15 @@
+ 		}
+ 	}
+ 	(void) gethostname(buf, sizeof(buf));
++        /* Trim away everything after the first '.': */
++        i = 0;
++        while (buf[i] != '\0' && i < sizeof(buf) - 1) {
++                if (buf[i] == '.') {
++                        buf[i] = '\0';
++                        break;
++                }
++                i++;
++        }
+ 	printf (_("\n%s login: "), buf);
+ 	(void) fflush (stdout);
+ 
+--- ./src/login.c.orig	2025-12-28 21:03:43.085315106 -0600
++++ ./src/login.c	2025-12-30 16:01:18.187140017 -0600
+@@ -646,6 +646,15 @@
+ 
+ 		/* Make the login prompt look like we want it */
+ 		if (gethostname(hostn, sizeof(hostn)) == 0) {
++                        /* Trim away everything after the first '.': */
++                        int i = 0;
++                        while (hostn[i] != '\0' && i < sizeof(hostn) - 1) {
++                                if (hostn[i] == '.') {
++                                        hostn[i] = '\0';
++                                        break;
++                                }
++                                i++;
++                        }
+ 			stprintf_a(loginprompt, _("%s login: "), hostn);
+ 		} else {
+ 			strtcpy_a(loginprompt, _("login: "));
