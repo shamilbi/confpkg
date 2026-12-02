@@ -8,7 +8,7 @@ PythonInstallLibs=(
     cffi
     cryptography
     argon2-cffi
-    pycryptodomex
+    pycryptodome
     bcrypt
     scrypt
     m2crypto
