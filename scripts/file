@@ -36,9 +36,6 @@ pkg_pre_configure() {
     if pkg_create_orig "$f"; then
         sed -i -r -e 's,^(#define\t+NT_GNU_VERSION\t+)1$,\10,' "$f"
     fi
-    ## Output on ELF objects should be "dynamically linked" for PT_DYNAMIC too, not
-    ## just for PT_INTERP:
-    #pkg_patch_f3 file.PT_DYNAMIC.is.dynamically.linked.diff.gz 1 -E -b -z .orig || return 1
     # Add zisofs and crda regulatory bin detection
     f="file.zisofs.magic.gz.tmp"
     if [[ ! -f $f ]]; then
