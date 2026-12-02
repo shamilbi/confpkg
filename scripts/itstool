@@ -1,0 +1,21 @@
+#!/bin/bash
+
+PkgHome=(
+    "https://github.com/itstool/itstool/tags"
+    "${DebianSearchURL}itstool"
+    "$SlackwareMirrorUrl/ap/itstool/?C=M&O=D"
+)
+
+pkg_set_python python3
+
+pkg_pre_configure() {
+    # Use lxml for handling XML files instead of the deprecated libxml2 Python module.
+    pkg_patch_f3 itstool-2.0.7-lxml-wo-tests.patch 1 || return 1
+    pkg_autoreconf
+}
+
+pkg_post_install() {
+    #!/usr/bin/python3.14 -> /usr/bin/python3
+    local f1=$Prefix2/bin/$Name
+    sed -i -re '1s,(.*)(python3)[0-9.]*(.*),\1\2\3,' "$f1"
+}
