@@ -1,0 +1,20 @@
+#!/bin/bash
+
+PkgHome="https://github.com/zxing-cpp/zxing-cpp/tags"
+
+ConfigureOpts+=(
+    # Slackware
+    -DCMAKE_BUILD_TYPE=None
+    -DZXING_EXAMPLES=ON
+    -DZXING_EXAMPLES_QT=ON
+    -DZXING_UNIT_TESTS=ON
+    -DZXING_C_API=ON
+    -DZXING_USE_BUNDLED_ZINT=OFF
+    -DZXING_WRITERS=BOTH
+)
+
+pkg_pre_configure() {
+    # Slackware
+    # Do not download files:
+    pkg_patch_f3 system-stb.patch 1 || return 1
+}
