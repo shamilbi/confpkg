@@ -1,8 +1,13 @@
 #!/bin/bash
 
-PkgHome="https://github.com/qpdf/qpdf/tags"
+PkgHome=(
+    "https://github.com/qpdf/qpdf/tags"
+    "$SlackwareMirrorUrl/ap/qpdf/?C=M&O=D"
+)
 
 ConfigureOpts+=(
+    # Slackware
+    -DINSTALL_EXAMPLES=OFF
     -DBUILD_STATIC_LIBS=OFF
 )
 
