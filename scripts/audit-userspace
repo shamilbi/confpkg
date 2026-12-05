@@ -1,0 +1,42 @@
+#!/bin/bash
+
+PkgHome="https://github.com/linux-audit/audit-userspace"
+
+pkg_set_python python3
+export PYTHON3=$Python
+
+# Slackware
+pkg_set_cflags -O2 -fPIC -fPIE -pie -Wl,-z,relro,-z,now -fstack-protector-all -fstack-clash-protection -fcf-protection=full -D_FORTIFY_SOURCE=2 -D_GLIBCXX_ASSERTIONS
+
+ConfigureOpts+=(
+    # Slackware
+    --program-prefix=
+    --program-suffix=
+    --sbindir=/sbin
+    --enable-systemd=no
+    --with-libcap-ng=yes
+    --enable-gssapi-krb5=yes
+
+    --without-python # python2
+    --with-python3
+    --without-golang
+)
+
+pkg_post_install() {
+    # Slackware
+    # 20220211 bkw: --libdir got ignored, not sure this go source is
+    # actually useful anyway.
+    if [[ $LibSuffix ]]; then
+        # mv $PKG/usr/lib/golang $PKG/usr/lib$LIBDIRSUFFIX
+        rm -rf "$Prefix2"/lib/{systemd,tmpfiles.d}
+        rmdir "$Prefix2"/lib
+    fi
+    #
+    pkg_install_mff 644 "$SupportDir"/auditd.sysconfig "$Etc2"/rc.d/rc.auditd.conf
+    pkg_install_mff 644 $SupportDir/auditd.init "$Etc2"/rc.d/rc.auditd
+    rm -rf "$Etc2"/rc.d/init.d "$Etc2"/sysconfig
+    #
+    mkdir -pm 700 "$DestDir"/var/log/audit "$DestDir"/var/lock/subsys
+    #
+    pkg_install_mfd 644 "$SupportDir"/README.SLACKWARE "$DocDir2"
+}
