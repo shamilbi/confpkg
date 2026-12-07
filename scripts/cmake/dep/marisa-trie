@@ -26,13 +26,15 @@ pkg_post_install() {
     (
         cd bindings/perl || exit 1
         opts=(
+            CCFLAGS="-std=c++17"
             INC="-I$BuildDir"/include
             LIBS="-L$BuildDir"/lib/marisa/.libs
             PREFIX="$Prefix"
             INSTALLDIRS=vendor
         )
         perl Makefile.PL "${opts[@]}" || exit 1
-        make || exit
+        # make || exit 1
+        "${Make[@]}" || exit 1
         make test || exit 1
         make install DESTDIR="$DestDir" || exit 1
     ) || return 1
@@ -40,6 +42,7 @@ pkg_post_install() {
     make -C bindings -j1 swig-python || return 1
     (
         cd bindings/python || exit 1
+        export CFLAGS="-std=c++17"
         for p in "${BuildForPython[@]}"; do
             pkg_set_python "$p"
             opts=(
@@ -60,7 +63,8 @@ pkg_post_install() {
             --vendor
         )
         ruby extconf.rb "${opts[@]}" || exit 1
-        make || exit 1
+        # make || exit 1
+        make CXXFLAGS="-std=c++17 -fPIC" || exit 1
         make install DESTDIR="$DestDir" || exit 1
     ) || return 1
     # Remove perllocal.pod and other special files that don't need to be installed,
