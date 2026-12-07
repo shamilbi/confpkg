@@ -1,6 +1,9 @@
 #!/bin/bash
 
-PkgHome="https://nmap.org/download#source"
+PkgHome=(
+    "https://nmap.org/download#source"
+    "$SlackwareMirrorUrl/n/nmap/?C=M&O=D"
+)
 
 # python REQ: setuptools-gettext
 
@@ -66,8 +69,13 @@ pkg_post_install() {
     if [[ ! -r $f1 && -r $f2 ]]; then
         pkg_install_mfd 644 "$f2" "$ShareDir2"/pixmaps
     fi
-    # zenmap -> nmapfe, xnmap
-    for f1 in nmapfe xnmap; do
-        ln -sfnr "$Prefix2"/bin/zenmap "$Prefix2"/bin/"$f1"
-    done
+    # # zenmap -> nmapfe, xnmap
+    # for f1 in nmapfe xnmap; do
+    #     ln -sfnr "$Prefix2"/bin/zenmap "$Prefix2"/bin/"$f1"
+    # done
+    #
+    # Make sure the su-to-zenmap.sh helper script is installed:
+    if [[ ! -x $Prefix2/bin/su-to-zenmap.sh ]]; then
+        pkg_install_mfd 755 zenmap/install_scripts/unix/su-to-zenmap.sh "$Prefix2"/bin
+    fi
 }
