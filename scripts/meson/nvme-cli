@@ -1,5 +1,13 @@
 #!/bin/bash
 
+PkgHome=(
+    "https://github.com/linux-nvme/nvme-cli/tags"
+    "$SlackwareMirrorUrl/ap/nvme-cli/?C=M&O=D"
+)
+
+# Slackware
+unset -v ProtectDirs
+
 BuildSteps=("${BuildForPython[@]}")
 [[ $BuildStep ]] && pkg_set_python "$BuildStep"
 
@@ -22,6 +30,8 @@ pkg_pre_configure() {
 
 pkg_post_install() {
     # Slackware
+    # Get rid of empty man pages:
+    find "$ManDir2" -type f -empty -delete
     # Remove dracut and systemd libdir files:
     rm -rf "$Prefix2"/lib/{dracut,systemd,udev}
 
