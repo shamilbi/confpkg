@@ -1,0 +1,14 @@
+--- ./src/su.c.orig	2026-12-06 16:49:32.767056963 -0600
++++ ./src/su.c	2026-12-06 16:51:51.788795178 -0600
+@@ -1019,7 +1019,10 @@
+ 
+ 	save_caller_context();
+ 
+-	need_pty_prot = caller_is_root && !legacy_tiocsti_is_disabled();
++	/* This added check means well, but it breaks sudo su -, and upstream */
++	/* seems to think this is fine. It's rather paranoid to worry about what */
++	/* this is protecting against IMHO... just don't use su - <untrusted_user> */ 
++	/* need_pty_prot = caller_is_root && !legacy_tiocsti_is_disabled(); */
+ 
+ 	OPENLOG (Prog);
+ 
