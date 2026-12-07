@@ -83,11 +83,13 @@ pkg_post_install() {
         for file in "${files[@]}"; do
             pkg_install_mfd 644 "$SupportDir/$file" "$Etc2"/pam.d || return 1
         done
-        # In case someone is using the '-h' option to /bin/login, we will require
-        # another copy of /etc/pam.d/login called /etc/pam.d/remote. Make this copy
-        # if it doesn't exist already:
-        if [ ! -r $Etc2/pam.d/remote ]; then
-            pkg_install_mff 644 "$Etc2"/pam.d/login "$Etc2"/pam.d/remote || return 1
+        if (($(pkg_cmp_versions "$Version" "2.42.4") < 0)); then
+            # In case someone is using the '-h' option to /bin/login, we will require
+            # another copy of /etc/pam.d/login called /etc/pam.d/remote. Make this copy
+            # if it doesn't exist already:
+            if [ ! -r $Etc2/pam.d/remote ]; then
+                pkg_install_mff 644 "$Etc2"/pam.d/login "$Etc2"/pam.d/remote || return 1
+            fi
         fi
         # Ensure correct perms/ownership on files in /etc/pam.d/:
         chmod 644 "$Etc2"/pam.d/*
