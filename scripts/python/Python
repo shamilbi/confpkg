@@ -11,6 +11,11 @@ PkgHome=(
 
 python3="3.14" # python3 -> python${python3}
 
+# Slackware
+# Define these so we don't end up with nonsense in the sysconfig:
+export CC=gcc
+export CXX=g++
+
 ConfigureOpts+=(
     # Slackware
     --with-platlibdir="$LibName" # Python library directory name (default is "lib")
@@ -37,12 +42,13 @@ version=${VersionArr[0]}.${VersionArr[1]}
 
 pkg_pre_configure() {
     # Slackware
-    # Fix python3 path in cgi.py.
-    f="Lib/cgi.py"
-    if pkg_create_orig "$f"; then
-        # python -> python3.12
-        #sed -i '1s|^#.*/usr/local/bin/python|#!/usr/bin/python3|' Lib/cgi.py
-        sed -i '1s|^#.*/usr/local/bin/python|#!/usr/bin/python'"$version"'|' "$f"
+    if (($(pkg_cmp_versions "$Version" "3.14") < 0)); then
+        # Fix python3 path in cgi.py.
+        f="Lib/cgi.py"
+        if pkg_create_orig "$f"; then
+            # python -> python3.12
+            sed -i '1s|^#.*/usr/local/bin/python|#!/usr/bin/python'"$version"'|' "$f"
+        fi
     fi
 }
 
