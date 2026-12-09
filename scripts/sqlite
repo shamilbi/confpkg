@@ -45,10 +45,16 @@ ConfigureOpts+=(
 MakeOpts+=(
     # Slackware
     # Build extra tools:
-    dbdump dbhash dbtotxt index_usage showdb showjournal
+    dbhash dbtotxt index_usage showdb showjournal
     showshm showstat4 showwal sqldiff sqlite3_analyzer
     sqlite3_expert sqlite3_rsync sqltclsh
 )
+if (($(pkg_cmp_versions "$Version" "3.55") < 0)); then
+    MakeOpts+=(
+        # Slackware
+        dbdump
+    )
+fi
 
 pkg_pre_configure() {
     # Slackware
