@@ -1,0 +1,42 @@
+#!/bin/bash
+
+PkgHome=(
+    "https://gitlab.com/muttmua/mutt/-/tags"
+    "$SlackwareMirrorUrl/n/mutt/?C=M&O=D"
+)
+
+# Slackware
+unset -v ProtectDirs
+ProtectFiles=(
+    /etc/mutt/Muttrc
+)
+
+ConfigureOpts+=(
+    # Slackware
+    --with-docdir="$DocDir"
+    --sysconfdir=/etc/mutt
+    --with-mailpath=/var/spool/mail
+    --enable-pop
+    --enable-imap
+    --with-ssl
+    --with-sasl
+    --enable-smtp
+    --enable-gpgme
+    --enable-hcache
+    --enable-sidebar
+    --enable-compressed
+)
+
+pkg_post_install() {
+    # Slackware
+    # This stuff is redundant or not useful to most people, IMHO.
+    # If you want it, use the source, Luke.
+    rm -f "$DocDir2"/*.html
+    rm -f "$Etc2"/mutt/*.dist
+    # This is an ancient artifact
+    rm -f "$DocDir2"/samples/ca-bundle.crt
+    # ChangeLog
+    local f1=$DocDir2/ChangeLog
+    [[ -f $f1 ]] && sed -i -e '1001,$d' "$f1"
+    :
+}
