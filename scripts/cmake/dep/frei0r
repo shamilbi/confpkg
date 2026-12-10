@@ -14,5 +14,7 @@ ConfigureOpts+=(
 
 pkg_pre_configure() {
     # Slackware
-    pkg_patch_f3 opencv-5.patch 1 || return 1
+    if (($(pkg_cmp_versions "$Version" "3.8") < 0)); then
+        pkg_patch_f3 opencv-5.patch 1 || return 1
+    fi
 }
