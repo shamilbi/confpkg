@@ -336,7 +336,7 @@ pkg_mv_d() {
 pkg_mv_ff() {
     # pkg_mv_ff file1* file2 (even if many, for convenience)
     local args=("${@:1:($# - 1)}") # (arg1, ... argN), last
-    local f2=${!#} # last
+    local f2=${!#}                 # last
 
     # check $f2
     [[ ! $f2 ]] && {
@@ -457,7 +457,7 @@ pkg_install_doc() {
     while IFS= read -r f1; do
         pkg_install_mfd 644 "$f1" "$to" || return 1
     done < <(find "$from" -maxdepth 1 ! -type d ! -name ".*" |
-                pkg_filter_doc)
+        pkg_filter_doc)
 }
 
 pkg_ln_equals() {
@@ -494,7 +494,7 @@ pkg_install_mfd() {
     shift 1
 
     local args=("${@:1:$(($# - 1))}") # (arg1, ... argN), last
-    local dir=${!#}                # last
+    local dir=${!#}                   # last
 
     if [[ ! $mode ]]; then
         pkg_log "empty mode"
@@ -532,13 +532,19 @@ pkg_install_mff() {
     # EOF
     local mode=$1 file1=$2 file2=$3
 
-    [[ ! $mode ]] && { pkg_log "empty mode: $*"; return 1; }
+    [[ ! $mode ]] && {
+        pkg_log "empty mode: $*"
+        return 1
+    }
 
     if (($# < 3)); then
         # mode (stdin) file2
         file2=$file1
         file1=
-        [[ ! $file2 ]] && { pkg_log "empty file2: $* (file1=stdin)"; return 1; }
+        [[ ! $file2 ]] && {
+            pkg_log "empty file2: $* (file1=stdin)"
+            return 1
+        }
     elif [[ ! $file1 || ! -f $file1 ]]; then
         pkg_log "bad file1: $*"
         return 1
@@ -585,7 +591,7 @@ pkg_cp_fd() {
     # cp -a file ... dir
 
     local args=("${@:1:($# - 1)}") # (arg1, ... argN), last
-    local dir=${!#}                 # last
+    local dir=${!#}                # last
 
     if [[ ! $dir ]]; then
         pkg_log "empty dir"
@@ -708,7 +714,7 @@ pkg_cmp_versions() {
     # ncurses-6.5_20250809-x86_64-1
     IFS=".-_p" read -r -a ver1 <<<"$ver1" # [5, 0, 1]
     IFS=".-_p" read -r -a ver2 <<<"$ver2" # [6, 1]
-        # p: openssh-10.4p1
+    # p: openssh-10.4p1
 
     local max
     if ((${#ver1[*]} < ${#ver2[*]})); then
@@ -718,7 +724,7 @@ pkg_cmp_versions() {
     fi
 
     local i
-    for ((i=0; i<max; i+=1)); do
+    for ((i = 0; i < max; i += 1)); do
         # i = 0 1 2 ...
         if ((${ver1[$i]} < ${ver2[$i]})); then
             echo "-1"
