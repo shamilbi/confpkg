@@ -1,0 +1,5 @@
+#!/bin/bash
+
+PkgHome+=(
+    "$SlackwareMirrorUrl/l/tdb/?C=M&O=D"
+)
