@@ -70,7 +70,7 @@ main2() {
         grep -E -e '/lib.*\.so\.[0-9.]+$' "$tmp1"
         # libX-1.2.so
         grep -E -e '-[0-9][a-z0-9.-]*\.so[0-9.]*$' "$tmp1"
-    } | sed -e 's,^.*/,,' | grep_fn  | sort | uniq
+    } | sed -e 's,^.*/,,' | grep_fn | sort | uniq
 }
 
 main2_r() {
@@ -95,9 +95,9 @@ main2_r() {
     (
         cd "$PkgsDir" || exit 1
         while IFS= read -r lib; do
-            lib=${lib/ => */} # libc.so.6 => /lib64/libc.so.6
+            lib=${lib/ => */}      # libc.so.6 => /lib64/libc.so.6
             lib=$(basename "$lib") # /lib64/ld-linux-x86-64.so.2
-            lib2=${lib//\./\\.}  # regex: . -> \.
+            lib2=${lib//\./\\.}    # regex: . -> \.
             found=
             while IFS= read -r pkg2; do
                 found=1
