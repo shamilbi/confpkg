@@ -816,3 +816,17 @@ pkg_arr2list() {
     [[ $s ]] && s=${s:1} # del first ,
     echo "$s"
 }
+
+pkg_limit_lines() {
+    # pkg_limit_lines $DocDir2/ChangeLog 1000
+    local file=$1
+    local lines=$2 # 1000
+
+    [[ ! $file || ! -f $file ]] && return 1
+    [[ ! $lines ]] && lines=1000
+
+    ((lines += 1))
+    local t=$(stat -c %Y "$file") # mod time
+    sed -i -e "$lines,\$d" "$file"
+    touch "$file" -d "@${t}" # restore mod time
+}
