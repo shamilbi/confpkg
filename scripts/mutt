@@ -36,7 +36,6 @@ pkg_post_install() {
     # This is an ancient artifact
     rm -f "$DocDir2"/samples/ca-bundle.crt
     # ChangeLog
-    local f1=$DocDir2/ChangeLog
-    [[ -f $f1 ]] && sed -i -e '1001,$d' "$f1"
+    pkg_limit_lines "$DocDir2"/ChangeLog 1000
     :
 }
