@@ -255,7 +255,7 @@ init_dirs_() {
 }
 
 main() {
-    ((!$#)) && usage
+    ((! $#)) && usage
 
     local f=$1
     rootDir=$2
