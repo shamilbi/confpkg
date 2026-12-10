@@ -1,6 +1,9 @@
 #!/bin/bash
 
-PkgHome="https://github.com/tmux/tmux/tags"
+PkgHome=(
+    "https://github.com/tmux/tmux/tags"
+    "$SlackwareMirrorUrl/ap/tmux/?C=M&O=D"
+)
 
 # on any make error: recompile libevent
 
