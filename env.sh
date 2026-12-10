@@ -1,5 +1,11 @@
 #!/bin/bash
 
+# shellcheck disable=SC2154,SC2155,SC2034,SC1091
+# SC2154 (warning): Var is referenced but not assigned.
+# a=$(...): SC2155 (warning): Declare and assign separately to avoid masking return values.
+# SC2034 (warning): Var appears unused. Verify use (or export if used externally).
+# SC1091 (info): Not following: ./.local.sh was not specified as input (see shellcheck -x).
+
 [[ -f $Home/.local.sh ]] && . "$Home"/.local.sh
 
 . "$Home/functions.sh" || exit 1
