@@ -1,5 +1,10 @@
 #!/bin/bash
 
+# shellcheck disable=SC2154,SC2174,SC2155
+# SC2154 (warning): Var is referenced but not assigned.
+# mkdir -pm 700 $dir: SC2174 (warning): When used with -p, -m only applies to the deepest directory.
+# a=$(...): SC2155 (warning): Declare and assign separately to avoid masking return values.
+
 pkg_echo() {
     # Printing the value of a variable
     # https://www.etalabs.net/sh_tricks.html
@@ -180,7 +185,7 @@ pkg_patch_f() {
     fi
 
     echo "-----------------------"
-    pkg_log "patching $f (${cat[@]} $*) ..."
+    pkg_log "patching $f (${cat[*]} $*) ..."
     "${cat[@]}" "$f" | patch -p"$p" -d "$d" "$@" || return 1
     # $*: -R
 }
@@ -713,7 +718,7 @@ pkg_cmp_versions() {
     fi
 
     local i
-    for ((i=0; i<$max; i+=1)); do
+    for ((i=0; i<max; i+=1)); do
         # i = 0 1 2 ...
         if ((${ver1[$i]} < ${ver2[$i]})); then
             echo "-1"
