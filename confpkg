@@ -491,7 +491,7 @@ EOF
     # glib-compile-schemas
     dir=$(find "$ShareDir2"/glib-* -maxdepth 1 -name schemas -print -quit 2>/dev/null)
     if [[ -d $dir ]]; then
-        dir=${dir: ${#DestDir}+1} # /usr/... -> usr/...
+        dir=${dir:${#DestDir}+1} # /usr/... -> usr/...
         pkg_doinst_add <<EOF
 #chroot . /usr/bin/glib-compile-schemas /usr/share/glib-2.0/schemas/ &>/dev/null
 chroot . /usr/bin/glib-compile-schemas "$dir"/ &>/dev/null
@@ -500,7 +500,7 @@ EOF
 
     # gtk-update-icon-cache usr/share/icons/*
     while IFS= read -r dir; do
-        dir=${dir: ${#DestDir}+1} # /usr/... -> usr/...
+        dir=${dir:${#DestDir}+1} # /usr/... -> usr/...
         pkg_doinst_add <<EOF
 if [[ -e "$dir"/icon-theme.cache ]]; then
     /usr/bin/gtk-update-icon-cache -qft "$dir" &>/dev/null
@@ -520,7 +520,7 @@ EOF
     # update-mime-database
     dir=$ShareDir2/mime
     if [[ -d $dir ]]; then
-        dir=${dir: ${#DestDir}+1} # /usr/... -> usr/...
+        dir=${dir:${#DestDir}+1} # /usr/... -> usr/...
         pkg_doinst_add <<EOF
 if [[ -x /usr/bin/update-mime-database ]]; then
     /usr/bin/update-mime-database "$dir" &>/dev/null
@@ -531,7 +531,7 @@ EOF
     # gio-querymodules
     dir=$LibDir2/gio/modules
     if [[ -d $dir ]]; then
-        dir=${dir: ${#DestDir}+1} # /usr/... -> usr/...
+        dir=${dir:${#DestDir}+1} # /usr/... -> usr/...
         pkg_doinst_add <<EOF
 chroot . /usr/bin/gio-querymodules "$dir"/ &>/dev/null
 EOF
@@ -677,7 +677,10 @@ pkg_select_old_pkg_() {
     fi
     local n
     #n=$(ls -ltQ "$PkgsDir/$Name"-* 2>/dev/null | wc -l)
-    n=$(cd "$PkgsDir" || exit 1; pkg_find_sort "$Name" | wc -l)
+    n=$(
+        cd "$PkgsDir" || exit 1
+        pkg_find_sort "$Name" | wc -l
+    )
     if ((n < 2)); then
         # not found
         return
@@ -691,7 +694,6 @@ pkg_select_old_pkg_() {
         while IFS= read -r name; do
             s+=("$name ($(date -r "$name" +"%b %d %Y"))")
             # name (Oct 27 2021)
-        #done < <(ls -t "$Name"-*)
         done < <(pkg_find_sort "$Name")
         select name in "${s[@]}"; do
             # q --> empty name
@@ -739,7 +741,7 @@ pkg_find_sort() {
     local name=$1
     find . -mindepth 1 -maxdepth 1 -type f -iname "${name}*" |
         while name2=$(pkg_read_exist); do
-            name2=${name2:2} # ./x -> x
+            name2=${name2:2}                        # ./x -> x
             echo "$(date -r "$name2" +"%s") $name2" # (seconds, name)
         done | sort -nr | sed -e 's,^[0-9]* ,,'
 }
@@ -751,7 +753,6 @@ pkg_show_installed_() {
         shopt -u nullglob
         while name2=$(pkg_read_exist); do
             echo "$(date -r "$name2" +"%b %d %Y") $name2"
-        #done < <(ls -t "$name"-* 2>/dev/null)
         done < <(pkg_find_sort "$name")
     )
 }
@@ -811,7 +812,7 @@ pkg_all2_() {
     (
         pkg_cd_srcdir || exit 1
         pkg_configure_ || exit 1 # set env vars
-        pkg_make_ || exit 1 # make with the same vars
+        pkg_make_ || exit 1      # make with the same vars
         pkg_check_ || { echo "FAILED"; }
         pkg_install_ # install with the same vars
     ) || return 1
@@ -825,10 +826,13 @@ pkg_find_script_dir_() {
 
     if ((notFound)); then
         while IFS= read -r fp; do
-            . "$fp" >/dev/null && { notFound=0; break; }
+            . "$fp" >/dev/null && {
+                notFound=0
+                break
+            }
         done < <(find "$ScriptsDir" -mindepth 2 -type f -name __match__)
     fi
-    ((!notFound)) && echo "${fp%/*}" # dirname
+    ((! notFound)) && echo "${fp%/*}" # dirname
     return $notFound
 }
 
@@ -921,7 +925,7 @@ pkg_set_name_() {
     # Name, Version
     if [[ $FullName =~ -([0-9].*) ]]; then
         Version=${BASH_REMATCH[1]}
-        Name=${FullName:0: -$((${#Version} + 1))}
+        Name=${FullName:0:-$((${#Version} + 1))}
         if [[ $FullName =~ $Name-([0-9]+[a-z]+)-.+ ]]; then
             # ntfs-3g-1.2.3
             Name+="-${BASH_REMATCH[1]}"
@@ -999,8 +1003,7 @@ main() {
             all | all-clean | install)
                 echo "fakeroot ..."
                 fakeroot "$0" "$@" || return 1
-                # exec unshare -Ur "$0" "$@"
-                    # install fuse failed
+                # exec unshare -Ur "$0" "$@" # install fuse failed
                 pkg_check_tgzfile_
                 return $?
                 ;;
