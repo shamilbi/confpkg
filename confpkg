@@ -819,21 +819,21 @@ pkg_all2_() {
 }
 
 pkg_find_script_dir_() {
-    local notFound=1
+    local found=
 
     local fp=$ScriptsDir/__match__
-    [[ -f $fp ]] && . "$fp" >/dev/null && notFound=0
+    [[ -f $fp ]] && . "$fp" >/dev/null && found=1
 
-    if ((notFound)); then
+    if [[ ! $found ]]; then
         while IFS= read -r fp; do
             . "$fp" >/dev/null && {
-                notFound=0
+                found=1
                 break
             }
         done < <(find "$ScriptsDir" -mindepth 2 -type f -name __match__)
     fi
-    ((! notFound)) && echo "${fp%/*}" # dirname
-    return $notFound
+    [[ $found ]] && echo "${fp%/*}" && return 0 # dirname
+    return 1
 }
 
 pkg_find_script2_() {
