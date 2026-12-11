@@ -29,8 +29,6 @@ ConfigureOpts+=(
 )
 
 pkg_pre_configure() {
-    pkg_debian_patch2 || return 1
-
     # Slackware
     # Fix for wide-only ncurses:
     local f1=src/watch.c
