@@ -16,5 +16,8 @@ ConfigureOpts+=(
 pkg_pre_configure() {
     # Slackware
     # Do not download files:
-    pkg_patch_f3 system-stb.patch 1 || return 1
+    if (($(pkg_cmp_versions "$Version" "3.2.2") < 0)); then
+        pkg_patch_f3 system-stb.patch 1 || return 1
+    fi
+    pkg_patch_f3 system-stb-2.patch 1 || return 1
 }
