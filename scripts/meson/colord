@@ -1,6 +1,6 @@
 #!/bin/bash
 
-PkgHome="https://www.freedesktop.org/software/colord/releases/"
+PkgHome="https://www.freedesktop.org/software/colord/releases/?C=M;O=D"
 
 # https://slackbuilds.org/uid_gid.txt
 # colord:x:303:303:User for colord:/var/lib/colord:/bin/false
