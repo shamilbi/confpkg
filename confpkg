@@ -1,5 +1,12 @@
 #!/bin/bash
 
+# shellcheck disable=SC1091,SC2154,SC2155,SC2034,SC1090
+# SC1091 (info): Not following: ./.local.sh was not specified as input (see shellcheck -x).
+# SC2154 (warning): Var is referenced but not assigned.
+# a=$(...): SC2155 (warning): Declare and assign separately to avoid masking return values.
+# SC2034 (warning): Var appears unused. Verify use (or export if used externally).
+# . <file>: SC1090 (warning): ShellCheck can't follow non-constant source. Use a directive to specify location.
+
 Home=$(dirname "$(realpath "$0")")
 . "$Home/env.sh" || exit 1
 
@@ -110,7 +117,7 @@ pkg_install_() {
                 old=
                 new=$(stat -c '%a' "$x")
                 [[ -e /$x ]] && old=$(stat -c '%a' "/$x")
-                if [[ $old && $old != $new ]]; then
+                if [[ $old && $old != "$new" ]]; then
                     echo "$(stat -c '%A' "$x") $new $x (old=${old})"
                 else
                     echo "$(stat -c '%A' "$x") $new $x"
@@ -253,7 +260,7 @@ pkg_gzip_man_() {
                     file2="$root_dir$file2"
                 fi
                 (
-                    cd $(dirname "$file") || exit 1
+                    cd "$(dirname "$file")" || exit 1
                     ln -sfnr "$file2".gz "$(basename "$file")".gz
                 )
                 rm -f "$file"
@@ -482,7 +489,7 @@ EOF
     fi
 
     # glib-compile-schemas
-    dir=$(ls -d "$ShareDir2"/glib-*/schemas 2>/dev/null | head -1)
+    dir=$(find "$ShareDir2"/glib-* -maxdepth 1 -name schemas -print -quit 2>/dev/null)
     if [[ -d $dir ]]; then
         dir=${dir: ${#DestDir}+1} # /usr/... -> usr/...
         pkg_doinst_add <<EOF
@@ -503,7 +510,7 @@ EOF
 
     # update-gdk-pixbuf-loaders
     # /usr/lib64/gdk-pixbuf-2.0/2.10.0/loaders/
-    dir=$(ls -d "$LibDir2"/gdk-pixbuf-*/*/loaders 2>/dev/null | head -1)
+    dir=$(find "$LibDir2"/gdk-pixbuf-*/* -maxdepth 1 -name loaders -print -quit 2>/dev/null)
     if [[ -d $dir ]]; then
         pkg_doinst_add <<EOF
 chroot . /usr/bin/update-gdk-pixbuf-loaders &>/dev/null
@@ -572,9 +579,9 @@ pkg_installpkg_() {
         TgzFile=$FullName.txz
         if [[ ! -f $TgzFile ]]; then
             local count
-            count=$(ls "$FullName"-*.txz | wc -l)
+            count=$(find . -maxdepth 1 -name "$FullName-*.txz" | wc -l)
             if ((count == 1)); then
-                TgzFile=$(ls "$FullName"-*.txz | head -1)
+                TgzFile=$(find . -maxdepth 1 "$FullName-*.txz" -print -quit)
             fi
         fi
     fi
@@ -716,7 +723,7 @@ pkg_include_script_() {
         if [[ -f $d/__init__ ]]; then
             ScriptArr=("$d/__init__" "${ScriptArr[@]}")
         fi
-        if [[ $d = $ScriptsDir ]]; then
+        if [[ $d = "$ScriptsDir" ]]; then
             break
         fi
         d=$(dirname "$d")
@@ -889,8 +896,7 @@ pkg_edit2_script_() {
             [[ ! $name ]] && return 0
             "$Editor" "$ScriptsDir/$name"
             break
-        done
-        (($?)) && return 0 # EOF
+        done || return 0 # EOF
     done
 }
 
@@ -936,7 +942,7 @@ pkg_set_name_() {
     # VersionArr
     # 1.2.3 --> VersionArr=(1, 2, 3)
     VersionArr=()
-    IFS=.- read -a VersionArr <<<"$Version"
+    IFS=.- read -ra VersionArr <<<"$Version"
 }
 
 pkg_set_destdir_() {
@@ -962,11 +968,13 @@ pkg_check_tgzfile_() {
     if [[ -f $tgzfile ]]; then
         local count u=$(id -un) g=$(id -gn)
         # https://unix.stackexchange.com/questions/546769/what-is-the-easiest-way-to-list-all-the-usergroup-found-in-a-tarball
+        # shellcheck disable=SC2016
         tar=(
             tar xf "$tgzfile"
+            # SC2016 (info): Expressions don't expand in single quotes, use double quotes for that.
             --to-command='bash -c "echo $TAR_MODE $TAR_UNAME:$TAR_GNAME TAR_FILENAME"'
         )
-        count=$("${tar[@]}" | grep -F " $u:$g " | wc -l)
+        count=$("${tar[@]}" | grep -Fc -e " $u:$g ")
         if ((count > 0)); then
             echo "bad $tgzfile: contains files with current ownership $u:$g (bad fakeroot?)"
             return 1
