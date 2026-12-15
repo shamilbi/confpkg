@@ -1,5 +1,9 @@
 #!/bin/bash
 
-MakeEnv=("PREFIX=$Prefix")
+PkgHome="https://github.com/adrianlopezroche/fdupes/tags"
+
+MakeEnv=(
+    PREFIX="$Prefix"
+)
 InstallEnv+=("${MakeEnv[@]}")
 pkg_check=
