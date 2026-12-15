@@ -8,7 +8,7 @@ ConfigureOpts+=(
     --with-gtk=3
     #--enable-unicode
     --with-opengl
-    --enable-geometry
+    # --enable-geometry
     --enable-graphics_ctx
     --enable-sound
     --enable-mediactrl
@@ -19,6 +19,9 @@ ConfigureOpts+=(
     --disable-debugreport
     --without-libjbig
 )
+if (($(pkg_cmp_versions "$Version" "3.4") < 0)); then
+    ConfigureOpts+=(--enable-geometry)
+fi
 if (($(pkg_cmp_versions "$Version" "3.3") < 0)); then
     ConfigureOpts+=(--enable-unicode)
 else
@@ -61,12 +64,13 @@ pkg_pre_configure() {
 pkg_make() {
     local i
     "${Make[@]}" "$@" || return 1
-    # 2.8.x
-    for i in contrib/src/gizmos contrib/src/stc; do
-        if [[ -d $i ]]; then
-            "${Make[@]}" -C $i "$@" || return 1
-        fi
-    done
+
+    # # 2.8.x
+    # for i in contrib/src/gizmos contrib/src/stc; do
+    #     if [[ -d $i ]]; then
+    #         "${Make[@]}" -C $i "$@" || return 1
+    #     fi
+    # done
 }
 
 pkg_post_install() {
