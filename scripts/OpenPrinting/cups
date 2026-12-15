@@ -11,7 +11,7 @@ PkgHome+=(
 ConfigureOpts+=(
     # Slackware
     --with-pkgconfpath="$LibDir"/pkgconfig
-    --enable-cdsassl=no
+    # --enable-cdsassl=no
     --with-rundir=/run/cups # set transient run-time state directory
 
     # --with-tls=gnutls # use cdsa (macOS), gnutls, or openssl for TLS support
@@ -41,6 +41,8 @@ pkg_pre_configure() {
     fi
     #
     pkg_patch_f3 cups.fix.disable.dnssd.patch 1 || return 1
+    # Fix a regression causing blank or black page output:
+    pkg_patch_f3 1867.patch 1 || return 1
 }
 
 pkg_post_install() {

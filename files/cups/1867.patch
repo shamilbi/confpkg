@@ -1,0 +1,71 @@
+From e4ad037d1e2cfdec78559371667bf5e3c9b8bf60 Mon Sep 17 00:00:00 2001
+From: hiral <artempro721@gmail.com>
+Date: Sat, 12 Dec 2026 15:45:15 +0300
+Subject: [PATCH] cups/raster-stream: allow multi-line raster reads and writes
+
+The raster validation added in 2.4.21 requires len to equal
+cupsBytesPerLine exactly. Filters that read or write whole blocks of
+lines - the documented behaviour before 2.4.21 - now receive 0 with no
+error string, and silently encode an empty page.
+
+Canon's UFR II LT driver (rastertosfp) reads 138 lines per call
+(1955736 bytes at cupsBytesPerLine 14172), so every job prints as
+identical horizontal bands instead of the document.
+
+Accept whole-line multiples again, keep rejecting partial lines, and
+update the comments to match.
+---
+ cups/raster-stream.c | 21 +++++++++++++--------
+ 1 file changed, 13 insertions(+), 8 deletions(-)
+
+--- ./cups/raster-stream.c.orig	2026-12-08 08:15:30.000000000 -0600
++++ ./cups/raster-stream.c	2026-12-14 16:38:06.467756772 -0600
+@@ -751,9 +751,10 @@
+ /*
+  * '_cupsRasterReadPixels()' - Read a line of raster pixels.
+  *
+- * This function reads a single line of raster pixels from the stream "r".  The
+- * buffer pointed by "p" and the length specified by "len" must use the line
+- * length from the `cupsBytesPerLine` member of the current page header.
++ * This function reads one or more whole lines of raster pixels from the stream
++ * "r".  The buffer pointed by "p" and the length specified by "len" must be a
++ * multiple of the line length from the `cupsBytesPerLine` member of the current
++ * page header.
+  */
+ 
+ unsigned				/* O - Number of bytes read */
+@@ -774,7 +775,8 @@
+   DEBUG_printf(("_cupsRasterReadPixels(r=%p, p=%p, len=%u)", (void *)r, (void *)p, len));
+ 
+   if (r == NULL || r->mode != CUPS_RASTER_READ || r->remaining == 0 ||
+-      r->header.cupsBytesPerLine == 0 || len != r->header.cupsBytesPerLine)
++      r->header.cupsBytesPerLine == 0 ||
++      (len % r->header.cupsBytesPerLine) != 0)
+   {
+     DEBUG_puts("1_cupsRasterReadPixels: Returning 0.");
+     return (0);
+@@ -1188,9 +1190,10 @@
+ /*
+  * '_cupsRasterWritePixels()' - Write a line of raster pixels.
+  *
+- * This function writes a single line of raster pixels to the stream "r".  The
+- * buffer pointed by "p" and the length specified by "len" must use the line
+- * length from the `cupsBytesPerLine` member of the current page header.
++ * This function writes one or more whole lines of raster pixels to the stream
++ * "r".  The buffer pointed by "p" and the length specified by "len" must be a
++ * multiple of the line length from the `cupsBytesPerLine` member of the current
++ * page header.
+  */
+ 
+ unsigned				/* O - Number of bytes written */
+@@ -1205,7 +1208,9 @@
+ 
+   DEBUG_printf(("_cupsRasterWritePixels(r=%p, p=%p, len=%u), remaining=%u", (void *)r, (void *)p, len, r->remaining));
+ 
+-  if (r == NULL || r->mode == CUPS_RASTER_READ || r->remaining == 0 || r->header.cupsBytesPerLine == 0 || len != r->header.cupsBytesPerLine)
++  if (r == NULL || r->mode == CUPS_RASTER_READ || r->remaining == 0 ||
++      r->header.cupsBytesPerLine == 0 ||
++      (len % r->header.cupsBytesPerLine) != 0)
+     return (0);
+ 
+   if (!r->compressed)
