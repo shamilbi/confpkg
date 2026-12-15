@@ -1,0 +1,7 @@
+#!/bin/bash
+
+# REQ: wxWidgets-3.2.x
+
+ConfigureOpts+=(
+    --disable-autoupdatecheck # Disables the ability of FileZilla to check for new versions automatically
+)
