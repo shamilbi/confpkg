@@ -1,6 +1,6 @@
 #!/bin/bash
 
-PkgHome="https://github.com/cdrdao/cdrdao"
+PkgHome="https://github.com/cdrdao/cdrdao/tags"
 
 ConfigureOpts+=(
     # Slackware
@@ -12,5 +12,5 @@ ConfigureOpts+=(
 
 pkg_post_install() {
     pkg_cp_fd contrib "$DocDir2"
-    pkg_install_mfd 644 *.lsm "$DocDir2"
+    # pkg_install_mfd 644 *.lsm "$DocDir2"
 }
