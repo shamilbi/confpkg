@@ -44,6 +44,8 @@ if [[ "$Arch" = "armv7hl" ]]; then
     CFlags=("-O3" "-march=armv7-a" "-mfpu=vfpv3-d16")
 fi
 
+CxxFlags+=("${CFlags[@]}")
+
 # Slackware
 # GCC15 workaround:
 # GccFlags=(-std=gnu17)
@@ -55,7 +57,7 @@ CFlags+=("${GccCFlags[@]}")
 CxxFlags+=("${GccCxxFlags[@]}")
 
 export CFLAGS="${CFlags[@]}"
-export CXXFLAGS="$CFLAGS"
+export CXXFLAGS="${CxxFlags[@]}"
 
 pkg_set_prefix "$Prefix"
 
