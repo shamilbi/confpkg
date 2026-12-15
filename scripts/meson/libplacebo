@@ -2,7 +2,7 @@
 
 # REQ: glad2 (python)
 
-PkgHome="https://code.videolan.org/videolan/libplacebo"
+PkgHome="https://code.videolan.org/videolan/libplacebo/-/tags"
 
 ConfigureOpts+=(
     # Slackware
