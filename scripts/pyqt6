@@ -2,6 +2,8 @@
 
 PkgHome="https://pypi.org/project/PyQt6/"
 
+# 21 min
+
 UseBuildDir=1
 
 BuildSteps=("${BuildForPython[@]}")
