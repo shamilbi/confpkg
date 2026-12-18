@@ -3,4 +3,5 @@
 PkgHome=(
     "https://github.com/MediaArea/MediaInfo/tags"
     "https://github.com/MediaArea/MediaInfoLib/tags"
+    "https://github.com/MediaArea/ZenLib/tags"
 )
