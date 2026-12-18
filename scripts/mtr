@@ -1,5 +1,7 @@
 #!/bin/bash
 
+PkgHome="https://github.com/traviscross/mtr/tags"
+
 ConfigureOpts+=(
     # Slackware
     --without-gtk
