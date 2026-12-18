@@ -1,9 +1,9 @@
 #!/bin/bash
 
-# Slackware
-#xorg_rootless=1
+PkgHome="https://xorg.freedesktop.org/archive/individual/xserver/?C=M;O=D"
 
-xorg_rootless=
+# Slackware
+xorg_rootless=1
 
 ConfigureOpts+=(
     # Slackware

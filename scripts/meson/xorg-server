@@ -1,0 +1,100 @@
+#!/bin/bash
+
+# Slackware
+#xorg_rootless=1
+
+xorg_rootless=1
+
+ConfigureOpts+=(
+    # Slackware
+    -Dxorg=true # ['true', 'false', 'auto'], ='auto', Enable Xorg X Server
+    # -Dxvfb=true # =true, Enable Xvfb X server
+    -Dxnest=true # ['true', 'false', 'auto'], ='auto', Enable Xnest nested X server
+    -Dglamor=true # ['true', 'false', 'auto'], ='auto', Enable glamor (default yes for Xorg builds)
+    #--enable-kdrive # Build kdrive servers (default: no)
+    -Dxephyr=true # =false, Enable Xephyr nested X server
+    # --with-pic # --enable-pic[=PKGS] try to use only PIC/non-PIC objects [default=use both]
+    -Dint10=x86emu # ['stub', 'x86emu', 'auto', 'false'], ='auto', Xorg int10 backend (default: usually x86emu)
+    # -Dmodule_dir= # ='xorg/modules', X.Org modules directory (absolute or relative to the directory specified by the libdir option)
+    #--with-os-name="Slackware 15.1"
+    #--with-os-vendor="Slackware Linux Project"
+    # --with-xkb-path="$ShareDir"/X11/xkb
+    -Dxkb_dir="$ShareDir"/X11/xkb
+    # --with-xkb-output=/var/lib/xkb # Path to XKB output dir (default: ${datadir}/X11/xkb/compiled)
+    -Dxkb_output_dir=/var/lib/xkb
+    # --enable-config-udev # Build udev support (default: auto)
+    # -Dudev=true # =true
+    # --disable-config-hal # Build HAL support (default: auto)
+    -Dhal=false # ['true', 'false', 'auto'], ='auto', Enable HAL integration
+    # --enable-year2038 # support timestamps after 2038
+
+    # --with-log-dir=/var/log # Directory where log files are kept (default: $localstatedir/log)
+    -Dlog_dir=/var/log
+    # --with-fontrootdir="$FontsDir" # Path to root directory for font files
+    -Dfontrootdir="$FontsDir" # Root directory for legacy fonts. Default: from font-utils.pc or $datadir/fonts/X11
+)
+
+# Slackware
+# if [[ $WAYLAND ]]; then
+#     ConfigureOpts+=(--enable-xwayland)
+# else
+#     ConfigureOpts+=(--disable-xwayland)
+# fi
+
+if [[ $xorg_rootless ]]; then
+    # Slackware
+    # We will build Xorg so that it runs rootless if it can do so. The Xorg.wrap
+    # setuid wrapper will be set to "auto" by default in /etc/X11/Xwrapper.config,
+    # which will only run Xorg as root for non-KMS legacy drivers that require Xorg
+    # to be running as root in order to draw to the screen. It's possible that some
+    # drivers could still run into issues with this, such as missing keyboard or
+    # mouse (elogind should provide these), or problems after suspend. If you do
+    # have problems, let us know on LQ. You can also edit /etc/X11/Xwrapper.config
+    # to make Xorg run as root:
+    # needs_root_rights = yes
+    ConfigureOpts+=(
+        # --enable-suid-wrapper # Build suid-root wrapper for legacy driver support on rootless xserver systems (default: no)
+        -Dsuid_wrapper=true # =false, SUID wrapper for legacy driver support
+        # --disable-install-setuid # Install Xorg server as owned by root with setuid bit (default: auto)
+        # --enable-systemd-logind # Build systemd-logind support (default: auto)
+        -Dsystemd_logind=true # ['true', 'false', 'auto'], ='auto', Enable systemd-logind integration
+    )
+else
+    ConfigureOpts+=(
+        # --enable-install-setuid
+        # --disable-systemd-logind
+        -Dsystemd_logind=false # ['true', 'false', 'auto'], ='auto', Enable systemd-logind integration
+    )
+fi
+
+# MakeEnv=(
+#     xorgconfddir="$Etc"/X11/xorg.conf.d
+# )
+# InstallEnv+=("${MakeEnv[@]}")
+
+pkg_pre_configure() {
+    # Slackware
+    # Default font paths to be used by the X server:
+    # relative to /usr/share/fonts
+    local relpath=(
+        misc local TTF OTF Type1 CID
+        75dpi/:unscaled
+        100dpi/:unscaled
+        75dpi 100dpi cyrillic
+    )
+    local i fontpath
+    for i in "${relpath[@]}"; do
+        fontpath+=",$FontsDir/$i"
+    done
+    fontpath=${fontpath:1} # -first comma
+    ConfigureOpts+=(
+        # --with-default-font-path="${fontpath}"
+        -Ddefault_font_path="${fontpath}"
+    )
+    # pkg_autoreconf
+}
+
+pkg_post_install() {
+    # /usr/lib/modules --> xorg/modules
+    ln -sfn xorg/modules "$LibDir2/modules"
+}
