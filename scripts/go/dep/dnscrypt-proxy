@@ -1,6 +1,6 @@
 #!/bin/bash
 
-PkgHome="https://github.com/DNSCrypt/dnscrypt-proxy"
+PkgHome="https://github.com/DNSCrypt/dnscrypt-proxy/tags"
 
 GoBuild=(go build -o "$Name" -trimpath "./$Name/...")
 
