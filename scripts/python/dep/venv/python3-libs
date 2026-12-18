@@ -33,7 +33,7 @@ PythonInstallLibs=(
     #toml                # safety
     jinja2              # fwupd, conan
     #versioneer          # pandas
-    "docutils<0.23"     # sphinx, rst2pdf
+    "docutils<0.24" # sphinx, rst2pdf
     typing-extensions
 )
 
