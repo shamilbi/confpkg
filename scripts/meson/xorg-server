@@ -1,8 +1,6 @@
 #!/bin/bash
 
 # Slackware
-#xorg_rootless=1
-
 xorg_rootless=1
 
 ConfigureOpts+=(
@@ -91,7 +89,6 @@ pkg_pre_configure() {
         # --with-default-font-path="${fontpath}"
         -Ddefault_font_path="${fontpath}"
     )
-    # pkg_autoreconf
 }
 
 pkg_post_install() {
