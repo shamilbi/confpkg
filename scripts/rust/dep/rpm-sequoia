@@ -2,6 +2,17 @@
 
 PkgHome="https://github.com/rpm-software-management/rpm-sequoia/tags"
 
+pkg_pre_make() {
+    # pgp.h: nettle-4 doesn't have it
+    # default = ["crypto-nettle"]
+    # ->
+    # default = ["crypto-openssl"]
+    local f1=Cargo.toml
+    if pkg_create_orig "$f1"; then
+        sed -i -e 's,^default = \["crypto-nettle"\],default = ["crypto-openssl"],' "$f1"
+    fi
+}
+
 pkg_post_install() {
     local dir=target/release/
 
