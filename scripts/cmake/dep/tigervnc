@@ -5,8 +5,47 @@ PkgHome=(
     "https://github.com/TigerVNC/tigervnc/tags"
 )
 
-# REQ: fltk-1.3.x
+# REQ: fltk-1.3, nettle-3
 
 ConfigureOpts+=(
     -DINSTALL_SYSTEMD_UNITS=OFF
+
+    # /usr/bin/ld.bfd: warning: libhogweed.so.7, needed by /usr/lib64/libgnutls.so, may conflict with libhogweed.so.6
+    # -DENABLE_GNUTLS=OFF # Enable protocol encryption and advanced authentication
 )
+
+pkg_pre_configure() {
+    local f1=cmake/Modules/FindNettle.cmake
+    pkg_create_orig "$f1"
+    local i version s1 s2 so suffixes
+    for i in nettle hogweed; do
+        # nettle.pc, version = 3?
+        version=$(pkgconf --modversion "$i")
+        [[ $version = 3.* ]] && continue
+
+        # nettle-3.pc
+        [[ -e $LibDir/pkgconfig/$i-3.pc ]] || continue
+
+        # pkg_check_modules(PC_Nettle QUIET nettle)
+        # ->
+        # pkg_check_modules(PC_Nettle QUIET nettle-3)
+        s1="PC_${i^} QUIET $i"
+        s2="PC_${i^} QUIET $i-3"
+        sed -i -e "s,$s1,$s2," "$f1"
+
+        # find_library(Nettle_LIBRARY NAMES nettle
+        # ->
+        # find_library(Nettle_LIBRARY NAMES libnettle.so.8 PATHS /usr/lib64 NO_DEFAULT_PATH NO_CMAKE_FIND_LIBRARY_SUFFIXES
+        s1="find_library(${i^}_LIBRARY NAMES $i"
+        # Libs: -L${libdir} -l:libnettle.so.8
+        so=$(pkgconf --libs "$i-3" | sed -re 's,.*-l:(lib'"$i"'[^ ]*).*,\1,')
+        suffixes+=";${so#*.}" # so.8
+        s2="find_library(${i^}_LIBRARY NAMES $so PATHS $LibDir NO_DEFAULT_PATH NO_CMAKE_FIND_LIBRARY_SUFFIXES"
+        sed -i -e "s,$s1,$s2," "$f1"
+    done
+    if [[ $suffixes ]]; then
+        suffixes=${suffixes:1} # ;x -> x
+        echo "suffixes=$suffixes"
+        ConfigureOpts+=(-DCMAKE_EXTRA_SHARED_LIBRARY_SUFFIXES="$suffixes")
+    fi
+}
