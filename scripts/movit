@@ -1,6 +1,9 @@
 #!/bin/bash
 
-PkgHome="https://movit.sesse.net/"
+PkgHome=(
+    "https://movit.sesse.net/"
+    "$SlackwareMirrorUrl/l/movit/?C=M&O=D"
+)
 
 # REQ: $OrigSrcDir/googletest-* [/usr/src/googletest-*]
 
@@ -8,13 +11,6 @@ pkg_pre_configure() {
     local dir
 
     # Makefile: GTEST_DIR ?= /usr/src/gtest
-    #dir=$(pkg_last_dir /usr/src 'googletest-[0-9]*')
-    #dir=$(find "$Pwd" -mindepth 1 -maxdepth 1 -type d -name 'googletest-[0-9]*' |
-    #        grep -v -e '-INSTALL$' -e '-BUILD$' | head -1)
     dir=$(pkg_find_opt_dir googletest) || return 1
-    #if [[ ! -d $dir ]]; then
-    #    echo "dir not found: $Pwd/googletest-[0-9]*"
-    #    return 1
-    #fi
     MakeEnv=(GTEST_DIR="$dir"/googletest)
 }
