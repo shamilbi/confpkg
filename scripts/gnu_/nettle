@@ -1,3 +1,40 @@
 #!/bin/bash
 
-ConfigureOpts+=(--enable-static)
+PkgHome+=(
+    "$SlackwareMirrorUrl/n/nettle/?C=M&O=D"
+)
+
+ConfigureOpts+=(
+    # /usr/include/nettle-3
+    --includedir="$IncludeDir/nettle-${VersionArr[0]}"
+    --enable-static
+)
+
+pkg_post_install() {
+    local i f1 f2
+
+    for i in nettle hogweed; do
+        # -lnettle -> -l:libnettle.so.8
+        f1=$LibDir2/pkgconfig/$i.pc
+        f2=$(find "$LibDir2" -maxdepth 1 -type l -regex '.*/lib'"$i"'\.so\.[0-9]+' -print -quit)
+        f2=${f2##*/}
+        sed -i -e "s,-l$i,-l:$f2," "$f1"
+
+        # nettle.pc -> nettle-3.pc
+        f2=${f1%.*}-${VersionArr[0]}.pc
+        mv "$f1" "$f2"
+        ln -sfnr "$f2" "$f1"
+
+        # libnettle.a -> libnettle-3.a
+        f1=$LibDir2/lib$i.a
+        f2=${f1%.*}-${VersionArr[0]}.a
+        mv "$f1" "$f2"
+        ln -sfnr "$f2" "$f1"
+    done
+
+    # /usr/include/nettle-3 -> /usr/include/nettle
+    i=nettle
+    f1=$IncludeDir2/$i
+    f2=$(find "$IncludeDir2/$i"-* -maxdepth 1 -type d -name "$i" -print -quit)
+    ln -sfnr "$f2" "$f1"
+}
