@@ -1,5 +1,10 @@
 #!/bin/bash
 
+PkgHome=(
+    "https://chrony-project.org/download.html"
+    "https://gitlab.com/chrony/chrony/-/tags"
+)
+
 # Slackware
 # You must have the 'chrony' group and user to run this script:
 #   $ groupadd -g 354 chrony
