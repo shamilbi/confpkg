@@ -1,0 +1,23 @@
+#!/bin/bash
+
+PkgHome="https://github.com/quietvoid/dovi_tool/tags"
+
+pkg_post_make() {
+    (
+        cd dolby_vision || exit 1
+        cargo cbuild --release
+    )
+}
+
+pkg_post_install() {
+    (
+        cd dolby_vision || exit 1
+        opts=(
+            --destdir "$DestDir"
+            --prefix "$Prefix"
+            --libdir "$LibDir"
+        )
+        cargo cinstall "${opts[@]}"
+    )
+    find "$LibDir2" -type f -name '*.a' -delete
+}
