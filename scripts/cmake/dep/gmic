@@ -1,0 +1,8 @@
+#!/bin/bash
+
+PkgHome="https://github.com/GreycLab/gmic/tags" # gmic-4.1.1.tar.gz
+
+ConfigureOpts+=(
+    -DBUILD_LIB_STATIC=OFF # Build the GMIC static library, =ON
+    -DENABLE_DYNAMIC_LINKING=ON # Dynamically link the binaries to the GMIC shared library, =OFF
+)
