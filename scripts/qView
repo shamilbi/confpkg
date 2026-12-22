@@ -1,6 +1,6 @@
 #!/bin/bash
 
-PkgHome="https://github.com/jurplel/qView"
+PkgHome="https://github.com/jurplel/qView/tags"
 
 InstallEnv+=("INSTALL_ROOT=$DestDir")
 
