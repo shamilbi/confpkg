@@ -1,9 +1,16 @@
 #!/bin/bash
 
-PkgHome="https://github.com/ImageMagick/ImageMagick/tags"
+PkgHome=(
+    "https://github.com/ImageMagick/ImageMagick/tags"
+    "$SlackwareMirrorUrl/l/imagemagick/?C=M&O=D"
+)
 
 # REQ BY: zbar
 # avif REQ: libheif
+
+# Slackware
+# Default security policy to install as policy.xml:
+policy=limited
 
 # /usr/doc/ImageMagick-7
 DocDir=$Prefix/doc/$Name-${VersionArr[0]}
@@ -13,7 +20,7 @@ pkg_configure_del --docdir
 ConfigureOpts+=(
     # Slackware
     --program-prefix=
-    #--with-x # use the X Window System
+    --with-x # use the X Window System
         # --with-x or not --with-x, that is the question.  It seems many other
         # distributions don't compile with X support, but it's been traditional
         # here.  I am moving the prefix to /usr (instead of /usr/X11R6) though,
@@ -31,11 +38,10 @@ ConfigureOpts+=(
     --with-perl
     --with-perl-options="INSTALLDIRS=vendor INSTALL_BASE="
     --with-rsvg
-    --with-security-policy=limited # open|limited|secure|websafe security policy variant to enforce, [default=open]
-        # Default security policy to install as policy.xml:
-        # POLICY=${POLICY:-limited}
+    --with-security-policy="$policy"
+        # open|limited|secure|websafe security policy variant to enforce, [default=open]
 
-    --without-x
+    # --without-x
 )
 MakeEnv=(
     DOCUMENTATION_PATH="$DocDir"
@@ -43,30 +49,35 @@ MakeEnv=(
 InstallEnv+=("${MakeEnv[@]}")
 
 pkg_post_install() {
-    # Slackware
-    # Provide all the security policy XML files as examples:
     local etc=$Etc2/ImageMagick-${VersionArr[0]}
-    pkg_install_mfd 644 config/policy-*.xml "$etc"
+    local i
+
+    # Slackware
+    # Make sure the proper security policy.xml is installed:
+    pkg_install_mff 644 config/policy-"${policy}".xml "$etc"/policy.xml
+    # Provide all the security policy XML files as examples:
+    # for i in config/policy*xml ; do
+    #     pkg_install_mff 755 "$i" "$etc/$(basename "$i")".example
+    # done
+    pkg_install_mfd 644 config/policy*.xml "$etc"
     # Nothing but a perl upgrade should replace this (and maybe not even that)
     find "$DestDir" -name perllocal.pod -delete
+    # Ditch empty dirs:
+    find "$LibDir2"/perl5 -depth -type d -empty -delete
     # Remove rpaths:
-    local f1
-    while IFS= read -r f1; do
-        [[ "$(patchelf --print-rpath "$f1")" ]] &&
-            patchelf --remove-rpath "$f1"
+    while IFS= read -r i; do
+        [[ "$(patchelf --print-rpath "$i")" ]] &&
+            patchelf --remove-rpath "$i"
     done < <(find "$LibDir2" -type f -name '*.so*')
 
     # del bulk dirs
     rm -rf "$DocDir2"/{www,images,index.html,Install-*.txt}
-    # del policy.xml (copy of policy-limited.xml)
-    rm -f "$etc"/policy.xml
 }
 
-# pkg_del_la() {
-#     # Slackware
-#     # .la files in /usr/lib${LIBDIRSUFFIX}/ should be removed.
-#     # Other .la files should be left alone, as ImageMagick uses them internally
-#     # to locate modules.
-#     rm -f "$LibDir2"/*.la
-#     :
-# }
+pkg_del_la() {
+    # Slackware
+    # .la files in /usr/lib${LIBDIRSUFFIX}/ should be removed.
+    # Other .la files should be left alone, as ImageMagick uses them internally
+    # to locate modules.
+    find "$LibDir2" -maxdepth 1 -type f -name '*.la' -delete
+}
