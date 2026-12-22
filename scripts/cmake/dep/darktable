@@ -5,6 +5,43 @@ PkgHome=(
     "https://github.com/darktable-org/darktable/tags"
 )
 
-# REQ: lensfun
+# REQ: lensfun, gmic
 
 unset -v pkg_check
+
+pkg_pre_configure() {
+    local dir
+
+    # [submodule "src/external/libxcf"]
+    #     path = src/external/libxcf
+    #     url = https://github.com/houz/libxcf.git
+    dir=$OrigSrcDir/src/external/libxcf
+    if pkg_dir_empty "$dir"; then
+        git clone --depth 1 "https://github.com/houz/libxcf.git" "$dir" || return 1
+    fi
+
+    # [submodule "src/external/rawspeed"]
+    #     path = src/external/rawspeed
+    #     url = https://github.com/darktable-org/rawspeed.git
+    #     branch = develop
+    dir=$OrigSrcDir/src/external/rawspeed
+    if pkg_dir_empty "$dir"; then
+        git clone --depth 1 "https://github.com/darktable-org/rawspeed.git" "$dir" || return 1
+    fi
+
+    # [submodule "src/external/LibRaw"]
+    #     path = src/external/LibRaw
+    #     url = https://github.com/LibRaw/LibRaw.git
+    dir=$OrigSrcDir/src/external/LibRaw
+    if pkg_dir_empty "$dir"; then
+        git clone --depth 1 "https://github.com/LibRaw/LibRaw.git" "$dir" || return 1
+    fi
+
+    # [submodule "src/external/whereami"]
+    #     path = src/external/whereami
+    #     url = https://github.com/gpakosz/whereami
+    dir=$OrigSrcDir/src/external/whereami
+    if pkg_dir_empty "$dir"; then
+        git clone --depth 1 "https://github.com/gpakosz/whereami" "$dir" || return 1
+    fi
+}
