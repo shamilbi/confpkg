@@ -3,9 +3,18 @@
 PkgHome=(
     "https://github.com/openssl/openssl/tags"
     "https://github.com/kzalewski/openssl-1.1.1/tags"
+    "$SlackwareMirrorUrl/n/openssl/?C=M&O=D"
 )
 
 # recompile: openssh
+
+unset -v ProtectDirs
+ProtectFiles=(
+    /etc/cron.daily/certwatch
+    /etc/ssl/ct_log_list.cnf
+    /etc/ssl/openssl.cnf
+)
+
 
 Configure=./config
 
@@ -78,10 +87,23 @@ pkg_post_install() {
     # Move libraries, as they might be needed by programs that bring a network
     # mounted /usr online:
     find "$LibDir2" -maxdepth 1 -type f | pkg_mv_ln "$DestDir/$LibName"
+    # Add a cron script to warn root if a certificate is going to expire soon:
+    pkg_install_mff 755 "$Etc2"/cron.daily/certwatch < <(zcat "$SupportDir"/certwatch.gz)
     # No thanks on manpages duplicated as html:
     local dir=$DocDir2/html
     [[ -d $dir ]] && rm -rf "$dir"
     # Remove duplicate config file:
-    find "$Etc2"/ssl -type f -name '*.cnf.dist' -delete
+    rm -f "$Etc2"/ssl/openssl.cnf.dist
     :
 }
+
+pkg_read2var pkg_post_installpkg <<EOF
+pkg_post_installpkg() {
+    # Slackware
+    # Rehash certificates if the package is upgraded on a running system:
+    if [[ -x /usr/bin/c_rehash ]]; then
+        chroot . /usr/bin/c_rehash &>/dev/null
+    fi
+}
+pkg_post_installpkg
+EOF
