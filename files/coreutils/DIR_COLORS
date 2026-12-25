@@ -139,14 +139,19 @@ EXEC 01;32     # This is for files with execute permission:
 .zst  01;31
 
 # multimedia (video/image/sound) file formats
+.3g2  01;35
+.3gp  01;35
 .aac  01;35
 .anx  01;35
+.apng 01;35
 .asf  01;35
 .au   01;35
 .axa  01;35
 .axv  01;35
 .avi  01;35
+.avif 01;35
 .bmp  01;35
+.cda  01;35
 .divx 01;35
 .flac 01;35
 .flv  01;35
@@ -155,6 +160,7 @@ EXEC 01;32     # This is for files with execute permission:
 .jpg  01;35
 .jpeg 01;35
 .m2a  01;35
+.m4a  01;35
 .m2t  01;35
 .m2v  01;35
 .m4a  01;35
@@ -191,8 +197,10 @@ EXEC 01;32     # This is for files with execute permission:
 .tga  01;35
 .tif  01;35
 .tiff 01;35
+.ts   01;35
 .vob  01;35
 .wav  01;35
+.weba 01;35
 .webm 01;35
 .webp 01;35
 .wma  01;35
