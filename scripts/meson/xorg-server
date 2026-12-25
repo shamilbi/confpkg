@@ -1,5 +1,11 @@
 #!/bin/bash
 
+PkgHome=(
+    "https://xorg.freedesktop.org/archive/individual/xserver/?C=M;O=D"
+    "$SlackwareMirrorUrl/x/xorg-server-xwayland/?C=M&O=D"
+    "$SlackwareMirrorUrl/x/x11/?C=M&O=D"
+)
+
 # Slackware
 xorg_rootless=1
 
