@@ -36,7 +36,24 @@ pkg_pre_configure() {
     # under /usr/share/fonts, including the 75dpi and 100dpi bitmap fonts, unlike
     # earlier versions of fontconfig. However, then we need to add the directory
     # ~/.local/share/fonts which was previously scanned.
-    pkg_patch_f3 fonts.conf.in.no.usr.share.fonts.add.local.share.fonts.patch 1 || return 1
+    # pkg_patch_f3 fonts.conf.in.no.usr.share.fonts.add.local.share.fonts.patch 1 || return 1
+    local f1=fonts.conf.in
+    pkg_create_orig "$f1"
+    local s1='<dir prefix="xdg">fonts<\/dir>'
+    local cmd1='i\
+<!--    Do not include the element below which will include all of the fonts\
+        under /usr/share/fonts, including the 75dpi and 100dpi bitmap fonts\
+        that we not indexed by previous versions of fontconfig:'
+    local cmd2='a\
+-->\
+<!--    However, commenting out the above also causes local fonts in\
+        $HOME/.local/share/fonts to be skipped, and we don'"'"'t want that,\
+        so we will add them below:\
+-->\
+	<dir>~/.local/share/fonts</dir>
+    '
+    sed -i -e '/'"$s1"'/'"$cmd1" "$f1" || return 1
+    sed -i -e '/'"$s1"'/'"$cmd2" "$f1" || return 1
     # Do not emit a warning if FcInit() is not called. Not calling it can cause
     # a small memory leak, but the warning causes various programs to fail.
     pkg_patch_f3 no.fcinit.warning.patch 1 || return 1
