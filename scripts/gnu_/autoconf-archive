@@ -1,0 +1,5 @@
+#!/bin/bash
+
+PkgHome+=(
+    "$SlackwareMirrorUrl/d/autoconf-archive/?C=M&O=D"
+)
