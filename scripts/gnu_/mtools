@@ -34,7 +34,7 @@ pkg_post_install() {
     done
     rm -f "$ManDir2"/man1/makefloppies.1
 
-    # X (floppyd)
+    # --with-x=no (floppyd)
     if [[ ! -f $Prefix2/bin/floppyd ]]; then
         rm -f "$ManDir2"/man1/floppyd*
     fi
