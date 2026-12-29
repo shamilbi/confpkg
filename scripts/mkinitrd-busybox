@@ -12,6 +12,11 @@ PkgHome=(
 #       dmsetup
 #       /lib/udev/rules.d/69-lvm-*.rules
 
+unset -v ProtectDirs
+ProtectFiles=(
+    /etc/default/geninitrd
+)
+
 share_mkinitrd=$ShareDir2/mkinitrd
 initrd_tree=$share_mkinitrd/initrd-tree
 config0=busybox-dot-config
@@ -28,23 +33,23 @@ check_files=(
 
     _initrd-tree.tar.gz
     init
-    0001-Fix-LUKSTRIM-with-C-T-and-UUID.patch.gz
+    0001-Fix-LUKSTRIM-with-C-T-and-UUID.patch
 
     mkinitrd
 
-    mkinitrd.tempfile.to.mktemp.patch.gz
-    0002-bail-if-temp-dir-is-not-created.patch.gz
-    0003-blacklist.40-usb_modeswitch.rules.patch.gz
-    0005-support-modules-compressed-with-xz.patch.gz
-    0006-coreutils-9.1-ensure-target-dir-exists.patch.gz
-    0007-kmod30.patch.gz
-    0009-exclude-99-nfs.rules.patch.gz
-    0010-fix-test-for-jfs-xfs-repair-tools.patch.gz
-    0012-thin-provisioning.patch.gz
+    mkinitrd.tempfile.to.mktemp.patch
+    0002-bail-if-temp-dir-is-not-created.patch
+    0003-blacklist.40-usb_modeswitch.rules.patch
+    0005-support-modules-compressed-with-xz.patch
+    0006-coreutils-9.1-ensure-target-dir-exists.patch
+    0007-kmod30.patch
+    0009-exclude-99-nfs.rules.patch
+    0010-fix-test-for-jfs-xfs-repair-tools.patch
+    0012-thin-provisioning.patch
 
-    0004-check-if-BASEDEV-is-a-partition-of-a-RAID-volume.patch.gz
-    0008-fix-check-if-BASEDEV-is-a-partition-of-a-RAID-volume.patch.gz
-    0011-fix-LUKS-handling.patch.gz
+    0004-check-if-BASEDEV-is-a-partition-of-a-RAID-volume.patch
+    0008-fix-check-if-BASEDEV-is-a-partition-of-a-RAID-volume.patch
+    0011-fix-LUKS-handling.patch
 
     mkinitrd.conf.5
     mkinitrd.8
@@ -104,7 +109,7 @@ pkg_install() {
         tar xf "$SupportDir"/_initrd-tree.tar.gz
         cat "$SupportDir"/init >init
         # Patch init:
-        pkg_patch_f "$SupportDir"/0001-Fix-LUKSTRIM-with-C-T-and-UUID.patch.gz 1 . || exit 1
+        pkg_patch_f "$SupportDir"/0001-Fix-LUKSTRIM-with-C-T-and-UUID.patch 1 . || exit 1
         rm -f init.orig
         # These are useful for ARM:
         mknod -m 644 dev/random c 1 8
@@ -120,33 +125,33 @@ pkg_install() {
     (
         cd "$sbin" || exit 1
         # Patch to switch to mktemp:
-        pkg_patch_f "$SupportDir"/mkinitrd.tempfile.to.mktemp.patch.gz 0 . || exit 1
+        pkg_patch_f "$SupportDir"/mkinitrd.tempfile.to.mktemp.patch 0 . || exit 1
         # Patch mkinitrd to bail on no temp directory:
-        pkg_patch_f "$SupportDir"/0002-bail-if-temp-dir-is-not-created.patch.gz 1 . || exit 1
+        pkg_patch_f "$SupportDir"/0002-bail-if-temp-dir-is-not-created.patch 1 . || exit 1
         # Don't include 40-usb_modeswitch.rules on the initrd:
-        pkg_patch_f "$SupportDir"/0003-blacklist.40-usb_modeswitch.rules.patch.gz 1 . || exit 1
+        pkg_patch_f "$SupportDir"/0003-blacklist.40-usb_modeswitch.rules.patch 1 . || exit 1
         # Support modules compressed with xz:
-        pkg_patch_f "$SupportDir"/0005-support-modules-compressed-with-xz.patch.gz 1 . || exit 1
+        pkg_patch_f "$SupportDir"/0005-support-modules-compressed-with-xz.patch 1 . || exit 1
         # Ensure target directory for the module exists (cp regression workaround for coreutils-9.1):
-        pkg_patch_f "$SupportDir"/0006-coreutils-9.1-ensure-target-dir-exists.patch.gz 1 . || exit 1
+        pkg_patch_f "$SupportDir"/0006-coreutils-9.1-ensure-target-dir-exists.patch 1 . || exit 1
         # Fix for kmod-30:
-        pkg_patch_f "$SupportDir"/0007-kmod30.patch.gz 1 . || exit 1
+        pkg_patch_f "$SupportDir"/0007-kmod30.patch 1 . || exit 1
         # Don't include the 99-nfs.rules on the initrd:
-        pkg_patch_f "$SupportDir"/0009-exclude-99-nfs.rules.patch.gz 1 . || exit 1
+        pkg_patch_f "$SupportDir"/0009-exclude-99-nfs.rules.patch 1 . || exit 1
         # Fix test for including JFS or XFS repair tools:
-        pkg_patch_f "$SupportDir"/0010-fix-test-for-jfs-xfs-repair-tools.patch.gz 1 . || exit 1
+        pkg_patch_f "$SupportDir"/0010-fix-test-for-jfs-xfs-repair-tools.patch 1 . || exit 1
         # Add support for thin provisioning:
-        pkg_patch_f "$SupportDir"/0012-thin-provisioning.patch.gz 1 . || exit 1
+        pkg_patch_f "$SupportDir"/0012-thin-provisioning.patch 1 . || exit 1
         rm -f mkinitrd.orig
     ) || return 1
     (
         cd "$share_mkinitrd" || exit 1
         # Use -R if we detect the root partition is a partition of a RAID device:
-        pkg_patch_f "$SupportDir"/0004-check-if-BASEDEV-is-a-partition-of-a-RAID-volume.patch.gz 1 . || exit 1
+        pkg_patch_f "$SupportDir"/0004-check-if-BASEDEV-is-a-partition-of-a-RAID-volume.patch 1 . || exit 1
         # Bugfix for previous RAID partition patch:
-        pkg_patch_f "$SupportDir"/0008-fix-check-if-BASEDEV-is-a-partition-of-a-RAID-volume.patch.gz 1 . || exit 1
+        pkg_patch_f "$SupportDir"/0008-fix-check-if-BASEDEV-is-a-partition-of-a-RAID-volume.patch 1 . || exit 1
         # Fix handling of -h -l -K options for LUKS and encrypted hibernation:
-        pkg_patch_f "$SupportDir"/0011-fix-LUKS-handling.patch.gz 1 . || exit 1
+        pkg_patch_f "$SupportDir"/0011-fix-LUKS-handling.patch 1 . || exit 1
         rm -f mkinitrd_command_generator.sh.orig
     ) || return 1
     # man files
@@ -168,14 +173,19 @@ pkg_install() {
     # /etc/default
     pkg_install_mff 644 "$SupportDir"/geninitrd.default "$Etc2"/default/geninitrd
 
+    # not install:
+    #   remove-orphaned-initrds
+    #   remove-orphaned-modules
+
     # /etc/default/geninitrd: some opts -> false
     local opts=(
         AUTOGENERATE_INITRD
         AUTO_REMOVE_ORPHANED_INITRDS
+        AUTO_REMOVE_ORPHANED_MODULES
         AUTO_UPDATE_GRUB
     )
     local i
     for i in "${opts[@]}"; do
-        sed -i -re "s,^($i)=.*,\\1=false," "$Etc2"/default/geninitrd
+        sed -i -re "s,^#?($i)=.*,\\1=false," "$Etc2"/default/geninitrd
     done
 }

@@ -38,9 +38,27 @@ DRACUT_OPTS="--force --hostonly --verbose"
 # generate an initrd?
 AUTOGENERATE_INITRD=true
 
+# If you keep kernels in places other than /boot (which is always checked
+# for kernels), this should be a $PATH-style colon-delimited list of other
+# paths where kernels might be found. This will be used by
+# remove-orphaned-initrds and remove-orphaned-modules:
+#EXTRA_KERNEL_LOCATIONS=
+
 # Should we automatically remove "orphaned" initrds, i.e. any initrd that
-# does not have a matching kernel version in /boot?
+# does not have a matching kernel version in /boot (or in any of the paths
+# listed in EXTRA_KERNEL_LOCATIONS)?
 AUTO_REMOVE_ORPHANED_INITRDS=true
+
+# Should we automatically remove "orphaned" kernel modules, i.e. module trees
+# in /lib/modules that do not have a matching kernel in /boot (or in any of
+# the EXTRA_KERNEL_LOCATIONS paths)? Note that removepkg already removes the
+# kernel modules installed by a kernel package - AUTO_REMOVE_ORPHANED_MODULES
+# will also remove other orphaned modules, such as those added by DKMS (and
+# prune their stale /var/lib/dkms records).
+# Note: this command can be dangerous. To see what it would do on your system,
+# run it manually first with:
+# /usr/sbin/remove-orphaned-modules --dry-run.
+#AUTO_REMOVE_ORPHANED_MODULES=true
 
 # Should we automatically clean up /boot/initrd-tree, if mkinitrd has left
 # such a directory behind after generating the initrd? The /boot/initrd-tree

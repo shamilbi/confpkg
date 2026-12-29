@@ -1,0 +1,36 @@
+--- ./mkinitrd.orig	2026-07-11 15:37:55.942696262 -0500
++++ ./mkinitrd	2026-07-11 15:39:47.553262721 -0500
+@@ -1,7 +1,7 @@
+ #!/bin/bash
+ # Copyright 2004  Slackware Linux, Inc., Concord, CA, USA
+ # Copyright 2004  Patrick J. Volkerding, Concord, CA, USA
+-# Copyright 2007, 2008, 2009, 2010, 2011, 2015, 2016, 2017  Patrick J. Volkerding, Sebeka, MN, USA
++# Copyright 2007, 2008, 2009, 2010, 2011, 2015, 2016, 2017, 2026  Patrick J. Volkerding, Sebeka, MN, USA
+ # All rights reserved.
+ #
+ # Redistribution and use of this script, with or without modification, is
+@@ -62,6 +62,9 @@
+ #   initrd. Useful for those that have a separated '/usr'
+ # Modified by Patrick Volkerding <volkerdi@slackware.com> 20 Movember 2023
+ #   Add jfs/xfs repair tools if used for $ROOTFS
++# Modified by Marek Wodzinski <majek@mamy.to> 11 July 2026
++#   Added copying of thin-provisioning-tools if available and LVM
++#   support enabled. It's required to start root volume with dm-cache.
+ 
+ MKINITRD_VERSION=1.4.11
+ 
+@@ -638,6 +641,14 @@
+     ( cd $SOURCE_TREE/sbin
+       ln -s lvm vgchange 2>/dev/null
+       ln -s lvm vgscan 2>/dev/null )
++    # Include thin-provisioning-tools (dm-cache and dm-thin support) if available:
++    if [ -f /usr/sbin/pdata_tools ]; then
++      mkdir -p $SOURCE_TREE/usr/sbin
++      cp /usr/sbin/pdata_tools $SOURCE_TREE/usr/sbin/
++      # Re-create the symlinks (all of the tools point to a single multi-call binary 'pdata_tools'):
++      ( cd $SOURCE_TREE/usr/sbin
++        find /usr/sbin -lname pdata_tools | xargs -n1 basename | xargs -n1 ln -s pdata_tools 2>/dev/null )
++    fi
+   else
+     echo "LVM binary is missing, LVM support isn't installed"
+     LVM=""
