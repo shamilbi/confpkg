@@ -35,9 +35,9 @@ case "$Arch" in
         CFlags+=("-march=x86-64" "-mtune=generic" "-fPIC")
         ;;
     arm*)
-        readelf /usr/bin/file -A |\
-            grep -Eq "Tag_CPU.*[4,5]" \
-            && Arch=arm || Arch=armv7hl
+        readelf /usr/bin/file -A |
+            grep -Eq "Tag_CPU.*[4,5]" &&
+            Arch=arm || Arch=armv7hl
         ;;
 esac
 if [[ "$Arch" = "armv7hl" ]]; then
@@ -132,7 +132,7 @@ pkg_configure_del2() {
     for i in "${arr[@]}"; do
         for v; do
             [[ ! $v ]] && continue
-            arr2+=("--$i-$v")   # --enable-x
+            arr2+=("--$i-$v") # --enable-x
         done
     done
     pkg_configure_del "${arr2[@]}"
@@ -157,7 +157,7 @@ pkg_configure() {
 }
 
 pkg_make() {
-    if (( ${#MakeOpts[*]} )); then
+    if ((${#MakeOpts[*]})); then
         # separate make for each opt
         local i
         for i in "${MakeOpts[@]}"; do
@@ -192,7 +192,7 @@ pkg_distclean() {
 pkg_set_rust_env() {
     local cmd
     for cmd in ccache sccache; do
-        cmd=$(command -v  "$cmd")
+        cmd=$(command -v "$cmd")
         if [[ $cmd ]]; then
             export RUSTC_WRAPPER="$cmd"
             echo "RUSTC_WRAPPER=$RUSTC_WRAPPER"
@@ -207,6 +207,7 @@ pkg_set_python() {
 
     export PYTHON=$Python
 
+    # /usr/lib64/python3.12/site-packages
     export PYTHONARCHDIR=$($Python -c 'import sysconfig as sc; print(sc.get_paths()["platlib"])')
     PythonPlatDir=$PYTHONARCHDIR
 
@@ -217,10 +218,8 @@ pkg_set_python() {
     PythonPureLibDir=$($Python -c 'import sysconfig as sc; print(sc.get_paths()["purelib"])')
     # /usr/lib/python3.12
     PythonPurePrefix=${PythonPureLibDir%/*}
-    # /usr/lib64/python3.12/site-packages
-    PythonPlatLibDir=$($Python -c 'import sysconfig as sc; print(sc.get_paths()["platlib"])')
     # /usr/lib64/python3.12
-    PythonPlatPrefix=${PythonPlatLibDir%/*}
+    PythonPlatPrefix=${PythonPlatDir%/*}
 
     PythonV1=$("$Python" -c 'import sys; print(sys.version_info[0])')
     PythonV2=$("$Python" -c 'import sys; print(sys.version_info[1])')
@@ -228,7 +227,6 @@ pkg_set_python() {
     PythonV12="$PythonV1.$PythonV2"
     PythonV123="$PythonV12.$PythonV3"
 
-    PythonPlatLibDir2=$DestDir$PythonPlatLibDir
     PythonPlatDir2=$DestDir$PythonPlatDir
     PythonPureLibDir2=$DestDir$PythonPureLibDir
     PythonPurePrefix2=$DestDir$PythonPurePrefix
@@ -263,14 +261,19 @@ pkg_python_install() {
     local newPrefix=$1 # /opt/conan
     local newPrefix2=$DestDir$newPrefix
 
-    local python lib man doc f venv_opts
+    local python dir man doc f venv_opts i
     local pwd=$(pwd)
-    local libs0="$pwd/libs0.tmp"
-    local libs1="$pwd/libs1.tmp"
-    local libs2="$pwd/libs2.tmp"
     local bins0="$pwd/bins0.tmp"
     local bins1="$pwd/bins1.tmp"
     local bins2="$pwd/bins2.tmp"
+
+    local -A libs0 libs1 libs2 libdir
+    libs0[lib]="$pwd/lib01.tmp" # libs before install
+    libs0[lib64]="$pwd/lib02.tmp"
+    libs1[lib]="$pwd/lib11.tmp" # libs after install
+    libs1[lib64]="$pwd/lib12.tmp"
+    libs2[lib]="$pwd/lib21.tmp" # lib diff
+    libs2[lib64]="$pwd/lib22.tmp"
 
     pkg_set_rust_env
 
@@ -305,11 +308,18 @@ pkg_python_install() {
         ) || return 1
 
         # save lib before install
-        lib=$(find "$PythonVenvDir/lib" -type d -name 'site-packages' -print -quit) || return 1
-        (
-            cd "$lib" || exit 1
-            ls | sort >"$libs0"
-        ) || return 1
+        for i in "${!libs0[@]}"; do
+            >"${libs0[$i]}"
+            libdir[$i]=
+            dir=$PythonVenvDir/$i # .venv/lib
+            if [[ -d $dir && ! -L $dir ]]; then
+                libdir[$i]=$(find "$dir" -type d -name 'site-packages' -print -quit) &&
+                    (
+                        cd "${libdir[$i]}" || exit 1
+                        ls | sort >"${libs0[$i]}"
+                    )
+            fi
+        done
         # save bin before install
         (
             cd "$PythonVenvDir/bin" || exit 1
@@ -324,7 +334,7 @@ pkg_python_install() {
             done
             if [[ -f "setup.py" || -f "pyproject.toml" ]]; then
                 s=.
-                (( ${#PythonOptionalDeps[*]} )) && s+='['"$(pkg_arr2list PythonOptionalDeps)"']'
+                ((${#PythonOptionalDeps[*]})) && s+='['"$(pkg_arr2list PythonOptionalDeps)"']'
                 pkg_pipv_install "$s" || exit 1
             fi
             for i in "${PythonInstallLibs2[@]}"; do
@@ -335,10 +345,15 @@ pkg_python_install() {
         pkg_python_post_install || return 1
 
         # save lib after install
-        (
-            cd "$lib" || exit 1
-            ls | sort >"$libs1"
-        ) || return 1
+        for i in "${!libs0[@]}"; do
+            >"${libs1[$i]}"
+            if [[ -d ${libdir[$i]} ]]; then
+                (
+                    cd "${libdir[$i]}" || exit 1
+                    ls | sort >"${libs1[$i]}"
+                )
+            fi
+        done
         # save bin after install
         (
             cd "$PythonVenvDir/bin" || exit 1
@@ -346,33 +361,43 @@ pkg_python_install() {
                 {
                     cat "$bins0"
                     printf '%s\n' "${PythonInstallBins[@]}"
-                } | sort | uniq  >"$bins1"
+                } | sort | uniq >"$bins1"
             else
                 ls | sort >"$bins1"
             fi
-        ) || exit 1
+        ) || return 1
 
         # install lib diff
-        diff -y --suppress-common-lines "$libs1" "$libs0" |
-            sed -r -e 's,[ \t]+(<$|\|.*),,' >"$libs2"
-            # pip-24.2.dist-info \t* |\t pip-24.1.2.dist-info
+        for i in "${!libs0[@]}"; do
+            >"${libs2[$i]}"
+            if [[ -d ${libdir[$i]} ]]; then
+                diff -y --suppress-common-lines "${libs1[$i]}" "${libs0[$i]}" |
+                    sed -r -e 's,[ \t]+(<$|\|.*),,' >"${libs2[$i]}"
+                # pip-24.2.dist-info \t* |\t pip-24.1.2.dist-info
+            fi
+        done
 
         # destdir
         local d2
-        if [[ $newPrefix ]]; then
-            d2=$newPrefix2/lib/python$PythonV12/site-packages
-        elif [[ $(find "$PythonVenvDir/lib" -type f -name '*.so' -print -quit) ]]; then
-            d2=$PythonPlatLibDir2
-        else
-            d2=$PythonPureLibDir2
-        fi
-        mkdir -p "$d2" || return 1
-        while IFS= read -r f; do
-            cp -a "$lib/$f" "$d2" || return 1
-        done <"$libs2"
-        # compileall
-        find "$d2" -depth -type d -name '__pycache__' -exec rm -rf {} \;
-        "$Python" -m compileall "$d2" -d / || return 1
+        for i in "${!libs0[@]}"; do
+            [[ -d ${libdir[$i]} && -s ${libs2[$i]} ]] || continue
+            if [[ $newPrefix ]]; then
+                d2=$newPrefix2/$i/python$PythonV12/site-packages
+            elif [[ $(find "$PythonVenvDir/$i" -type f -name '*.so' -print -quit) ]]; then
+                d2=$PythonPlatDir2
+            else
+                d2=$PythonPureLibDir2
+            fi
+
+            mkdir -p "$d2" || return 1
+            while IFS= read -r f; do
+                cp -a "${libdir[$i]}/$f" "$d2" || return 1
+            done <"${libs2[$i]}"
+
+            # compileall
+            find "$d2" -depth -type d -name '__pycache__' -exec rm -rf {} \;
+            "$Python" -m compileall "$d2" -d / || return 1
+        done
 
         # install bin diff
         diff -y --suppress-common-lines "$bins1" "$bins0" |
