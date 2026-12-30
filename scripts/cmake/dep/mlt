@@ -26,6 +26,10 @@ ConfigureOpts+=(
 
 pkg_pre_configure() {
     # Slackware
+    # Install the melt.1 symlink in $PKG, not on the system.
+    # Same one-liner Gentoo has carried since bug #796557:
+    pkg_patch_f3 mlt-cmake-man-symlink.patch 1 || return 1
+    # ffmpeg-9.patch
     if (($(pkg_cmp_versions "$Version" "7.42") < 0)); then
         pkg_patch_f3 ffmpeg-9.patch 1 || return 1
     fi
