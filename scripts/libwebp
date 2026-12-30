@@ -29,7 +29,7 @@ pkg_post_install() {
         # reinstall python
         (
             cd swig || exit 1
-            "$Python" -m pip install . -t "$PythonPlatLibDir2"
+            "$Python" -m pip install . -t "$PythonPlatDir2"
         )
     done
 }
