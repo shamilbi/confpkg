@@ -15,6 +15,6 @@ pkg_post_install() {
     # python
     (
         cd python || exit 1
-        "$Python" -m pip install . -t "$PythonPlatLibDir2"
+        "$Python" -m pip install . -t "$PythonPlatDir2"
     )
 }
