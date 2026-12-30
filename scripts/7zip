@@ -1,6 +1,6 @@
 #!/bin/bash
 
-PkgHome="https://github.com/ip7z/7zip/"
+PkgHome="https://github.com/ip7z/7zip/tags"
 
 #SrcDir=$OrigSrcDir/CPP/7zip/Bundles/Alone7z
 SrcDir=$OrigSrcDir/CPP/7zip/Bundles/Alone
