@@ -82,7 +82,8 @@ DocDir0=/usr/doc
 
 Python=python3
 # BuildForPython=(python3.12 python3.14)
-BuildForPython=(python3.14)
+# BuildForPython=(python3.14)
+BuildForPython=(python3.14 python3.15)
 
 _find_utils() {
     local i
