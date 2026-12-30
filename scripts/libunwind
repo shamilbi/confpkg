@@ -1,0 +1,15 @@
+#!/bin/bash
+
+PkgHome=(
+    "https://github.com/libunwind/libunwind/tags"
+    "$SlackwareMirrorUrl/l/libunwind/?C=M&O=D"
+)
+
+pkg_post_install() {
+    # Slackware
+    # Don't ship this stuff, either:
+    rm -r "$Prefix2"/libexec
+    # Prevent a multilib conflict. Thanks to Spot.
+    [[ -f NEWS ]] && touch -r NEWS "$IncludeDir2"/libunwind.h
+    :
+}
