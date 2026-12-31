@@ -18,17 +18,18 @@ if [[ $Arch = "i686" ]]; then
 fi
 
 pkg_post_install() {
-    local p f1
+    # version="0.0",
+    local f1=$SrcDir/swig/setup.py
+    sed -i -re 's|^( *)version=.*,$|\1version="'"$Version"'",|' "$f1"
+
+    local p
     for p in "${BuildForPython[@]}"; do
         pkg_set_python "$p"
-
-        # version="0.0",
-        f1=$SrcDir/swig/setup.py
-        sed -i -re 's|^( *)version=.*,$|\1version="'"$Version"'",|' "$f1"
 
         # reinstall python
         (
             cd swig || exit 1
+            "$Python" setup.py build_ext
             "$Python" -m pip install . -t "$PythonPlatDir2"
         )
     done
