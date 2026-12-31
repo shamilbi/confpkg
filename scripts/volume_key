@@ -3,7 +3,10 @@
 PkgHome=(
     "https://releases.pagure.org/volume_key/?C=M;O=D" # sunset in 2026, read-only snapshot
     "${DebianSearchURL}libvolume-key1"
+    "$SlackwareMirrorUrl/a/volume_key/?C=M&O=D"
 )
+
+# REQ: swig-4.4
 
 BuildSteps=("${BuildForPython[@]}")
 [[ $BuildStep ]] && pkg_set_python "$BuildStep"
@@ -19,8 +22,14 @@ ConfigureOpts+=(
 
 pkg_pre_configure() {
     # Slackware
-    # Fix for swig-4.5.0:
-    pkg_patch_f3 31.patch 1 || return 1
+    # # Fix for swig-4.5.0:
+    # pkg_patch_f3 31.patch 1 || return 1
+
+    # swig-4.4
+    local f1=python/python3/Makefile.am
+    if pkg_create_orig "$f1"; then
+        sed -i -re 's,^([ \t]*)swig ,\1swig-4.4 ,' "$f1"
+    fi
 
     export PYTHON3=$Python
     export PYTHON3_CONFIG=$Python-config
