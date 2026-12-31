@@ -1,3 +1,8 @@
 #!/bin/bash
 
 PkgHome="https://sourceforge.net/projects/swig/files/swig/"
+
+pkg_post_install() {
+    # swig -> swig-4.4
+    pkg_mv_ln_ff "$Prefix2"/bin/swig "$Prefix2"/bin/swig-"${VersionArr[0]}.${VersionArr[1]}"
+}
