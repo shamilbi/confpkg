@@ -103,6 +103,11 @@ _find_utils() {
             break
         fi
     done
+
+    # ccache
+    [[ -x /usr/bin/ccache && -d $LibDir/ccache/bin ]] &&
+        [[ $(command -v "$Arch-slackware-linux-cc" != "$LibDir"/ccache/bin/* ) ]] &&
+        export PATH=$LibDir/ccache/bin:$PATH
 }
 _find_utils
 unset -f _find_utils
