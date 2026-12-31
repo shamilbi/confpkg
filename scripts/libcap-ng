@@ -1,6 +1,6 @@
 #!/bin/bash
 
-PkgHome="https://github.com/stevegrubb/libcap-ng"
+PkgHome="https://github.com/stevegrubb/libcap-ng/tags"
 
 BuildSteps=("${BuildForPython[@]}")
 [[ $BuildStep ]] && pkg_set_python "$BuildStep"
