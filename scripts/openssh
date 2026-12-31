@@ -43,7 +43,19 @@ pkg_pre_configure() {
     if (($(pkg_cmp_versions "$Version" "10.5p1") < 0)); then
         pkg_patch_f3 0001-fix-GSSAPI-option-names.patch 1 || return 1
     fi
-
+    # Load /etc/sshd/sshd_config.d/ plugins near the top of the file:
+    # pkg_patch_f3 openssh.sshd_config.d.patch 1 || return 1
+    local f1=sshd_config
+    if pkg_create_orig "$f1"; then
+        local s1='^#Port 22'
+        local cmd1='i\
+# Include custom /etc/sshd/sshd_config.d/ drop-ins.\
+# Since most directives use the first value encountered, these *.conf files\
+# can override options that are set later in this file.\
+Include /etc/ssh/sshd_config.d/*.conf\
+'
+        sed -i -e '/'"$s1"'/'"$cmd1" "$f1" || return 1
+    fi
     pkg_autoreconf
 }
 
