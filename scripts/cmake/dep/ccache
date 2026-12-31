@@ -9,6 +9,33 @@ ConfigureOpts+=(
     -DREDIS_STORAGE_BACKEND=OFF # hiredis
 
     -DENABLE_TESTING=OFF
+    # -DENABLE_DOCUMENTATION=OFF # Enable documentation, =ON, ccache.1
 )
 
 unset check_ccache
+
+pkg_post_install() {
+    # Slackware
+    # Make a symlink tree so that ccache can masquerade as the compiler:
+    mkdir -p "$LibDir2"/ccache/bin
+    local i
+    for i in c++ g++ cc clang clang++ gcc ; do
+        ln -sf /usr/bin/ccache "$LibDir2"/ccache/bin/$i
+        ln -sf /usr/bin/ccache "$LibDir2"/ccache/bin/"$Arch-slackware-linux-$i"
+    done
+    # Add profile scripts that put the symlink tree at the head of the $PATH.
+    # These will need to be made executable by the user.
+    pkg_install_mfd 644 "$SupportDir"/zz-ccache.sh "$Etc2"/profile.d
+    pkg_install_mfd 644 "$SupportDir"/zz-ccache.csh "$Etc2"/profile.d
+    # Account for lib${LIBDIRSUFFIX}:
+    sed -i "s|/lib/|/$LibName/|g" $Etc2/profile.d/zz-ccache.*
+    # Remove redundant files:
+    local adoc html
+    while IFS= read -r adoc; do
+        html=${adoc%.*}.html
+        if [[ -r $html ]]; then
+            touch "$html"
+            rm -f "$adoc"
+        fi
+    done < <(find "$DocDir2" -type f -name '*.adoc')
+}
