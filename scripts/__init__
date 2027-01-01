@@ -189,7 +189,11 @@ pkg_distclean() {
     "${Make[@]}" "${CleanOpts[@]}"
 }
 
+RustUseCache=1
+
 pkg_set_rust_env() {
+    [[ ! $RustUseCache ]] && return 0
+
     local cmd
     for cmd in ccache sccache; do
         cmd=$(command -v "$cmd")
