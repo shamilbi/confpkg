@@ -46,6 +46,13 @@ pkg_pre_configure() {
     # the kernel's gpm selection copy does ("strip trailing blanks from line"),
     # so grabbed text never carries the padding off the end of each line:
     pkg_patch_f3 0011-kmscon-trim-copies.patch 1 || return 1
+    # join the lines of a copied selection the way a gpm paste does: short
+    # lines are separated (gpm reads the trailing empty cells as blanks),
+    # full rows ending on a printed character -- or on a single blank, the
+    # space a long command often wraps right on -- are joined with the next
+    # line, so a soft-wrapped command line survives the copy; two or more
+    # trailing blanks mean a real line break and separate:
+    pkg_patch_f3 0012-kmscon-join-selection-lines.patch 1 || return 1
 }
 
 pkg_post_install() {
