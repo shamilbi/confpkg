@@ -1,0 +1,422 @@
+From ecfffb7099a7c00205c665efe59bc68ed24f4c56 Mon Sep 17 00:00:00 2001
+From: Patrick J. Volkerding <volkerdi@slackware.com>
+Date: Sun, 20 Dec 2026 00:21:55 -0600
+Subject: [PATCH] terminal: clipboard sharing between instances with private/user/shared modes
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+kmscon keeps the mouse selection in per-terminal memory, so text copied
+in one kmscon instance (or on one VT) cannot be pasted in another.
+
+Store the selection in a file so that separate instances can share it,
+with a new --clipboard <mode> command line option and clipboard= config
+option (default "user") selecting the sharing mode:
+
+  private  the file layer is bypassed entirely; copies stay within the
+           instance;
+
+  user     the selection is stored in /run/user/<uid>/kmscon-clipboard --
+           the user's runtime directory (a tmpfs mount created at
+           login), with /tmp/kmscon-clipboard-<uid> as a fallback for
+           when that directory is not available. The path is derived
+           from getuid() rather than read from $XDG_RUNTIME_DIR so
+           that instances launched from environments differing in
+           whether that variable is set still agree on one location;
+
+  shared   /tmp/kmscon-clipboard.d/clipboard -- one system-wide store
+           for every instance and user, so text copied under one login
+           can be pasted under another. The directory is created mode
+           0777 and the file mode 0644 (explicit chmod/fchmod to
+           defeat the umask): /tmp itself is sticky, so the atomic
+           rename of a copy made by a different user only works in a
+           dedicated non-sticky directory that every user can write
+           into. The clipboard contents are thereby readable by every
+           local user, and -- because the directory is not sticky --
+           any user can also replace them atomically at any time.
+           This is a deliberate trade-off for interoperability: the
+           mode is insecure and only suitable on a machine where
+           every user is trusted.
+
+A copy writes the file atomically (unique temporary name, O_EXCL, then
+rename) and records the current time. A middle-click paste uses the
+file contents when this terminal has no selection of its own, or when
+the file is newer than this terminal's last copy (compared by mtime),
+so the most recent copy wins whether it was made here, by another
+instance, or by another user in shared mode. The file outlives the
+kmscon instance that made it.
+
+Reads are capped at 1 MB.
+
+---
+ src/config.c      |  54 ++++++++++
+ src/config.h      |   8 +
+ src/terminal.c    | 181 +++++++++++++++++++++++++++++++++++
+ tests/test_conf.c |  24 ++++
+ 4 files changed, 267 insertions(+)
+
+diff --git a/src/config.c b/src/config.c
+--- a/src/config.c
++++ b/src/config.c
+@@ -141,6 +141,9 @@
+ 		"\t                                 Delay between two key repeats in ms\n"
+ 		"\t    --mouse                    [on]\n"
+ 		"\t                                 Enable mouse support\n"
++		"\t    --clipboard <mode>         [user]\n"
++		"\t                                 Clipboard sharing mode:\n"
++		"\t                                 [private, user, shared]\n"
+ 		"\t    --natural-scrolling        [off]\n"
+ 		"\t                                 Invert mouse wheel direction\n"
+ 		"\t    --soft-cursor              [off]\n"
+@@ -498,6 +501,55 @@
+ };
+ 
+ /*
++ * Clipboard sharing type
++ * The clipboard sharing mode is a simple string to enum parser.
++ */
++
++static void conf_default_clipboard(struct conf_option *opt)
++{
++	conf_uint.set_default(opt);
++}
++
++static void conf_free_clipboard(struct conf_option *opt)
++{
++	conf_uint.free(opt);
++}
++
++static int conf_parse_clipboard(struct conf_option *opt, bool on, const char *arg)
++{
++	struct kmscon_conf_t *conf = KMSCON_CONF_FROM_FIELD(opt->mem, clipboard);
++	unsigned int mode;
++
++	if (!strcmp(arg, "private")) {
++		mode = KMSCON_CLIPBOARD_PRIVATE;
++	} else if (!strcmp(arg, "user")) {
++		mode = KMSCON_CLIPBOARD_USER;
++	} else if (!strcmp(arg, "shared")) {
++		mode = KMSCON_CLIPBOARD_SHARED;
++	} else {
++		log_error("invalid clipboard sharing mode --clipboard='%s'", arg);
++		return -EFAULT;
++	}
++
++	opt->type->free(opt);
++	conf->clipboard = mode;
++	return 0;
++}
++
++static int conf_copy_clipboard(struct conf_option *opt, const struct conf_option *src)
++{
++	return conf_uint.copy(opt, src);
++}
++
++static const struct conf_type conf_clipboard = {
++	.flags = CONF_HAS_ARG,
++	.set_default = conf_default_clipboard,
++	.free = conf_free_clipboard,
++	.parse = conf_parse_clipboard,
++	.copy = conf_copy_clipboard,
++};
++
++/*
+  * Display configuration type
+  */
+ static void conf_default_modes(struct conf_option *opt)
+@@ -1052,6 +1104,8 @@
+ 		CONF_OPTION_BOOL(0, "hwaccel", &conf->hwaccel, false),
+ 		CONF_OPTION(0, 0, "gpus", &conf_gpus, NULL, NULL, NULL, &conf->gpus,
+ 			    (void *)KMSCON_GPU_ALL),
++		CONF_OPTION(0, 0, "clipboard", &conf_clipboard, NULL, NULL, NULL,
++			    &conf->clipboard, (void *)KMSCON_CLIPBOARD_USER),
+ 		CONF_OPTION_BOOL(0, "use-original-mode", &conf->use_original_mode, false),
+ 		CONF_OPTION(0, 0, "mode", &conf_modes, NULL, NULL, NULL, &conf->modes, NULL),
+ 		CONF_OPTION_STRING(0, "multi-monitor", &conf->multi_monitor, "scaled"),
+diff --git a/src/config.h b/src/config.h
+--- a/src/config.h
++++ b/src/config.h
+@@ -44,6 +44,12 @@
+ 	KMSCON_GPU_PRIMARY,
+ };
+ 
++enum kmscon_conf_clipboard_mode {
++	KMSCON_CLIPBOARD_PRIVATE,
++	KMSCON_CLIPBOARD_USER,
++	KMSCON_CLIPBOARD_SHARED,
++};
++
+ typedef uint8_t palette_t[TSM_COLOR_NUM][3];
+ 
+ #define MAX_DISPLAY_NAME_LEN 64
+@@ -185,6 +191,8 @@
+ 	bool hwaccel;
+ 	/* gpu selection mode */
+ 	unsigned int gpus;
++	/* clipboard sharing mode */
++	unsigned int clipboard;
+ 	/* use current KMS video mode to avoid modesetting */
+ 	bool use_original_mode;
+ 	/* Precise configuration of each display */
+diff --git a/src/terminal.c b/src/terminal.c
+--- a/src/terminal.c
++++ b/src/terminal.c
+@@ -31,11 +31,16 @@
+  */
+ 
+ #include <errno.h>
++#include <fcntl.h>
+ #include <inttypes.h>
++#include <limits.h>
+ #include <libtsm.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <sys/stat.h>
++#include <time.h>
++#include <unistd.h>
+ #include "asciinema.h"
+ #include "conf.h"
+ #include "config.h"
+@@ -76,6 +81,7 @@
+ 	unsigned int posy;
+ 	char *copy;
+ 	int copy_len;
++	struct timespec copy_time; /* when copy was made, CLOCK_REALTIME */
+ };
+ 
+ struct kmscon_terminal {
+@@ -1054,6 +1060,149 @@
+ 	tsm_screen_selection_target(term->console, term->cols - 1, term->pointer.posy);
+ }
+ 
++/*
++ * File-backed clipboard with selectable sharing modes.
++ *
++ * The selection buffer belongs to a single terminal, so a copy made in
++ * one kmscon instance (or session) cannot be pasted in another. Every
++ * non-empty selection is therefore also stored in a file (written
++ * atomically via a temp file + rename), and a middle-click paste
++ * prefers the file when it is newer than this terminal's own buffer,
++ * so the most recent copy wins whether it was made here or elsewhere.
++ * Reads are capped at 1 MB.
++ *
++ * The sharing mode (--clipboard= / clipboard=, default "user") decides
++ * whether and where that file lives:
++ *
++ *   private: the file layer is bypassed entirely -- copies stay within
++ *            this instance;
++ *
++ *   user: /run/user/<uid>/kmscon-clipboard, the user's runtime
++ *            directory (tmpfs, cleared at reboot, mode 0700 and owned
++ *            by the user, created at login by
++ *            elogind/systemd-logind), with /tmp/kmscon-clipboard-<uid>
++ *            as a fallback when that directory is not available. The
++ *            path is derived from getuid() rather than read from
++ *            $XDG_RUNTIME_DIR so that all instances agree on one
++ *            location even when they are launched from environments
++ *            that differ in whether that variable is set. The file
++ *            itself is created mode 0600.
++ *
++ *   shared: /tmp/kmscon-clipboard.d/clipboard -- one system-wide store
++ *            for every instance and every user, so that text copied
++ *            under one login can be pasted under another. The store
++ *            directory is created mode 0777 and the file mode 0644
++ *            (explicit chmod/fchmod, umask-proof): /tmp itself is
++ *            sticky, and the atomic rename must work for every user,
++ *            so the directory has to be world-writable and not
++ *            sticky. The clipboard contents are readable by every
++ *            local user -- a deliberate trade-off for
++ *            interoperability.
++ */
++#define CLIPBOARD_MAX_LEN (1024 * 1024)
++#define CLIPBOARD_SHARED_DIR "/tmp/kmscon-clipboard.d"
++
++static void clipboard_path(char *buf, size_t size, unsigned int mode)
++{
++	char dir[64]; /* "/run/user/<uid>" is far shorter */
++	struct stat st;
++
++	if (mode == KMSCON_CLIPBOARD_SHARED) {
++		snprintf(buf, size, CLIPBOARD_SHARED_DIR "/clipboard");
++		return;
++	}
++
++	snprintf(dir, sizeof(dir), "/run/user/%d", (int)getuid());
++	if (stat(dir, &st) == 0 && S_ISDIR(st.st_mode) &&
++	    access(dir, W_OK | X_OK) == 0)
++		snprintf(buf, size, "%s/kmscon-clipboard", dir);
++	else
++		snprintf(buf, size, "/tmp/kmscon-clipboard-%d", (int)getuid());
++}
++
++static void clipboard_store(const char *data, int len, unsigned int mode)
++{
++	char path[PATH_MAX];
++	char tmpl[PATH_MAX + 32];
++	int fd;
++
++	clipboard_path(path, sizeof(path), mode);
++	snprintf(tmpl, sizeof(tmpl), "%s.tmp.%ld", path, (long)getpid());
++
++	if (mode == KMSCON_CLIPBOARD_SHARED) {
++		/*
++		 * The store directory is world-writable and not sticky,
++		 * so the rename below also works when the previous copy
++		 * was made by a different user. The explicit chmod
++		 * defeats the umask.
++		 */
++		if (mkdir(CLIPBOARD_SHARED_DIR, 0777) && errno != EEXIST)
++			return;
++		chmod(CLIPBOARD_SHARED_DIR, 0777);
++	}
++
++	fd = open(tmpl, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC,
++		  mode == KMSCON_CLIPBOARD_SHARED ? 0666 : 0600);
++	if (fd < 0)
++		return;
++
++	if (mode == KMSCON_CLIPBOARD_SHARED)
++		fchmod(fd, 0644); /* world-readable regardless of umask */
++
++	if (write(fd, data, (size_t)len) != len) {
++		close(fd);
++		unlink(tmpl);
++		return;
++	}
++
++	close(fd);
++
++	if (rename(tmpl, path) < 0)
++		unlink(tmpl);
++}
++
++static char *clipboard_load(int *len, unsigned int mode)
++{
++	char path[PATH_MAX];
++	char buf[CLIPBOARD_MAX_LEN];
++	ssize_t total = 0;
++	ssize_t n;
++	int fd;
++	char *out;
++
++	clipboard_path(path, sizeof(path), mode);
++
++	fd = open(path, O_RDONLY | O_CLOEXEC);
++	if (fd < 0)
++		return NULL;
++
++	while (total < (ssize_t)sizeof(buf)) {
++		n = read(fd, buf + total, sizeof(buf) - (size_t)total);
++		if (n <= 0)
++			break;
++		total += n;
++	}
++	close(fd);
++
++	if (total <= 0)
++		return NULL;
++
++	out = malloc((size_t)total + 1);
++	if (!out)
++		return NULL;
++
++	memcpy(out, buf, (size_t)total);
++	out[total] = '\0';
++	*len = (int)total;
++	return out;
++}
++
++static bool clipboard_is_newer(const struct timespec *a, const struct timespec *b)
++{
++	return a->tv_sec > b->tv_sec ||
++	       (a->tv_sec == b->tv_sec && a->tv_nsec > b->tv_nsec);
++}
++
+ static void free_selection(struct kmscon_terminal *term)
+ {
+ 	if (!term->pointer.copy)
+@@ -1067,6 +1216,12 @@
+ {
+ 	free_selection(term);
+ 	term->pointer.copy_len = tsm_screen_selection_copy(term->console, &term->pointer.copy);
++	if (term->pointer.copy_len > 0 &&
++	    term->conf->clipboard != KMSCON_CLIPBOARD_PRIVATE) {
++		clipboard_store(term->pointer.copy, term->pointer.copy_len,
++				term->conf->clipboard);
++		clock_gettime(CLOCK_REALTIME, &term->pointer.copy_time);
++	}
+ }
+ 
+ static void forward_pointer_event(struct kmscon_terminal *term, struct input_pointer_event *ev)
+@@ -1138,6 +1293,32 @@
+ 		break;
+ 	case 1:
+ 		if (ev->pressed) {
++			char path[PATH_MAX];
++			struct stat st;
++
++			/*
++			 * Prefer a selection stored in the shared clipboard
++			 * file by another kmscon instance (or session) after
++			 * this terminal's own last copy.
++			 */
++			if (term->conf->clipboard != KMSCON_CLIPBOARD_PRIVATE) {
++				clipboard_path(path, sizeof(path), term->conf->clipboard);
++				if (stat(path, &st) == 0 &&
++				    (term->pointer.copy_len == 0 ||
++				     clipboard_is_newer(&st.st_mtim,
++						       &term->pointer.copy_time))) {
++					int flen = 0;
++					char *data = clipboard_load(&flen, term->conf->clipboard);
++
++					if (data) {
++						free_selection(term);
++						term->pointer.copy = data;
++						term->pointer.copy_len = flen;
++						term->pointer.copy_time = st.st_mtim;
++					}
++				}
++			}
++
+ 			if (term->pointer.copy && term->pointer.copy_len)
+ 				tsm_vte_paste(term->vte, term->pointer.copy);
+ 			tsm_screen_selection_reset(term->console);
+diff --git a/tests/test_conf.c b/tests/test_conf.c
+--- a/tests/test_conf.c
++++ b/tests/test_conf.c
+@@ -127,10 +127,34 @@
+ 	}
+ }
+ 
++void test_parse_clipboard(const char *config, unsigned int expect)
++{
++	struct conf_ctx *ctx;
++	struct kmscon_conf_t *conf;
++	char *buf;
++
++	kmscon_conf_new(&ctx);
++	conf_ctx_reset(ctx);
++
++	buf = malloc(strlen(config) + 1);
++	strcpy(buf, config);
++
++	parse_buffer(ctx->opts, ctx->onum, buf, strlen(buf));
++	conf = conf_ctx_get_mem(ctx);
++	free(buf);
++
++	assert(conf->clipboard == expect);
++}
++
+ int main()
+ {
+ 	test_parse_mode(config_file, parsed_modes, 6);
+ 	test_parse_screen(screen_conf, parsed_screens, 3);
++	test_parse_clipboard("silent\n", KMSCON_CLIPBOARD_USER);
++	test_parse_clipboard("clipboard=private\n", KMSCON_CLIPBOARD_PRIVATE);
++	test_parse_clipboard("clipboard=user\n", KMSCON_CLIPBOARD_USER);
++	test_parse_clipboard("clipboard=shared\n", KMSCON_CLIPBOARD_SHARED);
++	test_parse_clipboard("clipboard=bogus\n", KMSCON_CLIPBOARD_USER);
+ 
+ 	return 0;
+ }

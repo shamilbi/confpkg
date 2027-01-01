@@ -1,0 +1,231 @@
+From c6e8e29f54b8f1abc3f91c0f567e2ccf77a815e9 Mon Sep 17 00:00:00 2001
+From: Patrick J. Volkerding <volkerdi@slackware.com>
+Date: Sat, 26 Dec 2026 00:05:51 -0600
+Subject: [PATCH] terminal: hide the mouse cursor when idle and while selecting, new --cursor-timeout option
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+kmscon shows the mouse cursor on the first pointer motion and then never
+gets rid of it. The input layer does have a 20-second inactivity timer
+that emits POINTER_HIDE_TIMEOUT and the terminal marks the cursor
+hidden when it arrives, but in practice the cursor stays: 20 seconds is
+long, any keypress re-arms the timer (keyboard events emit SYN through
+the same input path), a software-drawn cursor is not erased from the
+screen until something else triggers a redraw, and when the timer fires
+while the terminal is in the background the cursor is shown again on a
+VT switch back without being re-armed. None of this is configurable.
+
+Add a per-terminal one-shot timer, armed on every pointer motion. When
+the pointer has not moved for conf->cursor_timeout seconds the cursor is
+hidden: the hardware cursor goes off, plus a repaint that erases a
+software-drawn pointer. The new --cursor-timeout option defaults to 5
+seconds; 0 disables hiding. Keyboard activity does not count -- the
+cursor hides on mouse idleness alone.
+
+Route the hiding through a single pointer_hide() helper that runs with
+or without the timer in play, and hide the pointer whenever a selection
+starts as well: on any button-0 press, whether single, double, or triple
+click. Motion during an in-progress selection does not show the pointer
+again -- it stays hidden for the whole drag, and the next motion after
+the selection completes shows it. Besides getting the pointer out of the
+way, this keeps the gpm-style complement cursor from redrawing over the
+cells the drag is selecting: the cell under the pointer used to look
+unselected mid-drag, so the highlight appeared one character short of
+the copied range until the pointer went away.
+
+The timer fires on schedule whether or not the terminal is in the
+foreground: a repaint while the terminal is deactivated is a no-op, but
+the cursor is marked hidden, and the screen is redrawn without it on the
+next activation, so the cursor also disappears after switching consoles
+and coming back.
+---
+ src/config.c   |  4 +++
+ src/config.h   |  2 ++
+ src/terminal.c | 91 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++--
+ 3 files changed, 94 insertions(+), 3 deletions(-)
+
+diff --git a/src/config.c b/src/config.c
+--- a/src/config.c
++++ b/src/config.c
+@@ -150,6 +150,9 @@ static void print_help()
+ 		"\t                                 Force software cursor\n"
+ 		"\t    --dpms-timeout <secs>      [600]\n"
+ 		"\t                                 Screen timeout in seconds (0=off)\n"
++		"\t    --cursor-timeout <secs>    [5]\n"
++		"\t                                 Hide mouse cursor when idle,\n"
++		"\t                                 in seconds (0=off)\n"
+ 		"\n"
+ 		"Grabs / Keyboard-Shortcuts:\n"
+ 		"\t    --grab-scroll-up <grab>     [<Shift>Up]\n"
+@@ -1077,6 +1080,7 @@ int kmscon_conf_new(struct conf_ctx **out)
+ 		CONF_OPTION_BOOL(0, "natural-scrolling", &conf->natural_scrolling, false),
+ 		CONF_OPTION_BOOL(0, "soft-cursor", &conf->soft_cursor, false),
+ 		CONF_OPTION_UINT(0, "dpms-timeout", &conf->dpms_timeout, 600),
++		CONF_OPTION_UINT(0, "cursor-timeout", &conf->cursor_timeout, 5),
+ 
+ 		/* Grabs / Keyboard-Shortcuts */
+ 		CONF_OPTION_GRAB(0, "grab-scroll-up", &conf->grab_scroll_up, &def_grab_scroll_up),
+diff --git a/src/config.h b/src/config.h
+--- a/src/config.h
++++ b/src/config.h
+@@ -155,6 +155,8 @@ struct kmscon_conf_t {
+ 	bool soft_cursor;
+ 	/* DPMS screen timeout in seconds (0 = disabled) */
+ 	unsigned int dpms_timeout;
++	/* Hide the mouse cursor after this many idle seconds (0 = disabled) */
++	unsigned int cursor_timeout;
+ 
+ 	/* Grabs / Keyboard-Shortcuts */
+ 	/* scroll-up grab */
+diff --git a/src/terminal.c b/src/terminal.c
+--- a/src/terminal.c
++++ b/src/terminal.c
+@@ -118,6 +118,7 @@ struct kmscon_terminal {
+ 	struct ev_timer *blink_cursor;
+ 	bool blinking;
+ 	bool cursor_blinking;
++	struct ev_timer *pointer_hide_timer;
+ 
+ 	struct kmscon_asciinema *asciinema;
+ };
+@@ -1264,11 +1265,21 @@ static void forward_pointer_event(struct kmscon_terminal *term, struct input_poi
+ 			     term->pointer.y, button, event, 0);
+ }
+ 
++static void pointer_hide(struct kmscon_terminal *term);
++
+ static void handle_pointer_button(struct kmscon_terminal *term, struct input_pointer_event *ev)
+ {
+ 	switch (ev->button) {
+ 	case 0:
+ 		if (ev->pressed) {
++			/*
++			 * A selection is starting (single, double, or
++			 * triple click): hide the pointer until the
++			 * next motion after the selection shows it
++			 * again.
++			 */
++			pointer_hide(term);
++
+ 			if (ev->triple_click) {
+ 				select_line(term);
+ 				copy_selection(term);
+@@ -1284,10 +1295,24 @@ static void handle_pointer_button(struct kmscon_terminal *term, struct input_poi
+ 				term->pointer.select = true;
+ 				start_selection(term->console, term->pointer.posx,
+ 						term->pointer.posy);
++				/*
++				 * Repaint now to erase the complement
++				 * cursor the press just hid (the
++				 * double/triple branches repaint
++				 * themselves).
++				 */
++				redraw_all(term);
+ 			}
+ 		} else {
+-			if (term->pointer.select)
++			if (term->pointer.select) {
+ 				copy_selection(term);
++				/*
++				 * The selection is complete: repaint it
++				 * right away, without the pointer that
++				 * has been hidden since the press.
++				 */
++				redraw_all(term);
++			}
+ 			term->pointer.select = false;
+ 		}
+ 		break;
+@@ -1390,6 +1415,49 @@ static void hw_cursor_hide(struct kmscon_terminal *term)
+ 	}
+ }
+ 
++/*
++ * Hide the mouse cursor until the next pointer motion shows it again.
++ * Works with or without the idle timer in play; callers repaint when
++ * the screen must lose a software-drawn pointer.
++ */
++static void pointer_hide(struct kmscon_terminal *term)
++{
++	if (!term->pointer.visible)
++		return;
++
++	term->pointer.visible = false;
++	hw_cursor_hide(term);
++}
++
++/*
++ * Hide the mouse cursor when it has not moved for conf->cursor_timeout
++ * seconds. The timer is (re)armed on every pointer motion and fires
++ * whether or not the terminal is in the foreground.
++ */
++static void pointer_hide_timer_arm(struct kmscon_terminal *term)
++{
++	struct itimerspec spec = {
++		.it_value.tv_sec = term->conf->cursor_timeout,
++	};
++
++	if (term->pointer_hide_timer)
++		ev_timer_update(term->pointer_hide_timer, &spec);
++}
++
++static void pointer_hide_timer_event(struct ev_timer *timer, uint64_t num, void *data)
++{
++	struct kmscon_terminal *term = data;
++
++	if (!term->pointer.visible)
++		return;
++
++	log_debug("hiding mouse cursor after %u idle seconds", term->conf->cursor_timeout);
++	pointer_hide(term);
++	/* Repaint to erase a software-drawn pointer (a no-op repaint for
++	 * the hardware cursor, which hw_cursor_hide() already removed) */
++	redraw_all(term);
++}
++
+ static void pointer_event(struct input *input, struct input_pointer_event *ev, void *data)
+ {
+ 	struct kmscon_terminal *term = data;
+@@ -1403,8 +1471,16 @@ static void pointer_event(struct input *input, struct input_pointer_event *ev, v
+ 
+ 		coord_to_cell(term, term->pointer.x, term->pointer.y, &term->pointer.posx,
+ 			      &term->pointer.posy);
+-		term->pointer.visible = true;
+-		hw_cursor_show(term, ev->pointer_x, ev->pointer_y);
++		/*
++		 * A selection in progress (a drag) keeps the pointer
++		 * hidden: it is shown again by the next motion after
++		 * the selection completes.
++		 */
++		if (!term->pointer.select) {
++			term->pointer.visible = true;
++			hw_cursor_show(term, ev->pointer_x, ev->pointer_y);
++		}
++		pointer_hide_timer_arm(term);
+ 	}
+ 
+ 	if (tsm_vte_get_mouse_mode(term->vte) != TSM_MOUSE_TRACK_DISABLE &&
+@@ -1583,6 +1659,7 @@ void terminal_destroy(struct kmscon_terminal *term)
+ 	rm_all_screens(term);
+ 	ev_eloop_rm_timer(term->blink_timer);
+ 	ev_eloop_rm_timer(term->blink_cursor);
++	ev_eloop_rm_timer(term->pointer_hide_timer);
+ 	kmscon_asciinema_free(term->asciinema);
+ 	input_unregister_pointer_cb(term->input, pointer_event, term);
+ 	input_unregister_key_cb(term->input, input_event, term);
+@@ -1716,6 +1793,14 @@ struct kmscon_terminal *terminal_new(struct kmscon_session *session, unsigned in
+ 		if (ret)
+ 			goto err_input;
+ 	}
++	if (term->conf->mouse && term->conf->cursor_timeout) {
++		struct itimerspec spec = { 0 };
++
++		ret = ev_eloop_new_timer(term->eloop, &term->pointer_hide_timer, &spec,
++					 pointer_hide_timer_event, term);
++		if (ret)
++			goto err_pointer;
++	}
+ 	if (term->conf->blink) {
+ 		ret = ev_eloop_new_timer(term->eloop, &term->blink_timer, &blink_interval,
+ 					 blink_event, term);

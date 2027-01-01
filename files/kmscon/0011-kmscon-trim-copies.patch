@@ -1,0 +1,82 @@
+From d554c78c4a9f41d1c2a040911a70671b00dddebb Mon Sep 17 00:00:00 2001
+From: Patrick J. Volkerding <volkerdi@slackware.com>
+Date: Wed, 23 Dec 2026 01:20:23 -0600
+Subject: [PATCH] terminal: strip trailing spaces from copied selections
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The libtsm selection copy trims trailing empty cells -- calc_line_len()
+stops at the last non-zero cell -- but keeps space characters that were
+actually written to the line. The kernel's gpm selection copy strips
+them instead ("strip trailing blanks from line" in
+drivers/tty/vt/selection.c), so text grabbed from a real console never
+carries the padding off the end of each line.
+
+Add strip_trailing_spaces() to the copy path and run it on the text
+returned by tsm_screen_selection_copy() before it is stored in the
+clipboard file or pasted. This covers every copy path -- drag release,
+double-click word selection and triple-click line selection -- and
+matches gpm: the selection highlight still covers the trailing spaces,
+only the copied text drops them.
+
+Verified with unit tests and an end-to-end drag/triple-click copy check
+against the built binary.
+---
+ src/terminal.c | 40++++++++++++++++++++++++++++++++++++
+ 1 file changed, 40 insertions(+)
+
+diff --git a/src/terminal.c b/src/terminal.c
+--- a/src/terminal.c
++++ b/src/terminal.c
+@@ -1339,10 +1339,50 @@ static void free_selection(struct kmscon_terminal *term)
+ 	term->pointer.copy_len = 0;
+ }
+ 
++/*
++ * Strip the trailing spaces off each line of a copied selection, the
++ * way the kernel does it for gpm ("strip trailing blanks from line" in
++ * drivers/tty/vt/selection.c). The libtsm copy already trims trailing
++ * empty cells (calc_line_len() stops at the last non-zero cell), but
++ * space characters that were actually written to the line are kept;
++ * gpm drops them. Lines are separated by '\n'; the buffer returned by
++ * tsm_screen_selection_copy() carries no trailing newline.
++ */
++static void strip_trailing_spaces(char *buf)
++{
++	char *read, *write, *line_start, *end;
++
++	read = write = line_start = buf;
++	while (*read) {
++		if (*read != '\n') {
++			read++;
++			continue;
++		}
++		end = read;
++		while (end > line_start && end[-1] == ' ')
++			end--;
++		memmove(write, line_start, (size_t)(end - line_start));
++		write += end - line_start;
++		*write++ = '\n';
++		read++;
++		line_start = read;
++	}
++	end = read;
++	while (end > line_start && end[-1] == ' ')
++		end--;
++	memmove(write, line_start, (size_t)(end - line_start));
++	write += end - line_start;
++	*write = '\0';
++}
++
+ static void copy_selection(struct kmscon_terminal *term)
+ {
+ 	free_selection(term);
+ 	term->pointer.copy_len = tsm_screen_selection_copy(term->console, &term->pointer.copy);
++	if (term->pointer.copy_len > 0) {
++		strip_trailing_spaces(term->pointer.copy);
++		term->pointer.copy_len = strlen(term->pointer.copy);
++	}
+ 	if (term->pointer.copy_len > 0 &&
+ 	    term->conf->clipboard != KMSCON_CLIPBOARD_PRIVATE) {
+ 		clipboard_store(term->pointer.copy, term->pointer.copy_len,

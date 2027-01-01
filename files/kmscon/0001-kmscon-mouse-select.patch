@@ -1,0 +1,155 @@
+From 0a21bdf767ffa8b41df76f2a3c4dfc93f2c61e89 Mon Sep 17 00:00:00 2001
+From: Patrick J. Volkerding <volkerdi@slackware.com>
+Date: Sat, 19 Dec 2026 23:54:35 -0600
+Subject: [PATCH] terminal: add triple-click line selection, fix double-click redraw
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+kmscon's mouse handling supports drag selection, copy on release,
+middle-click paste, and double-click selects the word under the pointer,
+but there is no way to select a whole line. On gpm (used with the regular
+Linux console) a triple click selects the entire line, and that is the
+shortcut people coming from gpm expect.
+
+Count consecutive BTN_LEFT presses within the existing 500 ms click
+window in the input layer and pass a triple_click flag along with the
+existing double_click flag. In the terminal, a triple click selects from
+column 0 to the last column of the line under the pointer and copies it
+immediately (trailing empty cells are trimmed by
+tsm_screen_selection_copy()), so a following middle-click paste inserts
+the whole line, like gpm.
+
+While at it, repaint after a double-click word selection: stock kmscon
+copies the word but does not redraw, so the selection highlight does not
+appear until something else triggers a redraw.
+---
+ src/input/input.h          |  1 +
+ src/input/input_internal.h |  1 +
+ src/input/input_pointer.c  | 17 ++++++++++++-----
+ src/terminal.c             | 19 ++++++++++++++++++-
+ 4 files changed, 32 insertions(+), 6 deletions(-)
+
+diff --git a/src/input/input.h b/src/input/input.h
+--- a/src/input/input.h
++++ b/src/input/input.h
+@@ -79,6 +79,7 @@ struct input_pointer_event {
+ 	uint8_t button;
+ 	bool pressed;
+ 	bool double_click;
++	bool triple_click;
+ };
+ 
+ #define INPUT_HAS_MODS(_ev, _mods) (((_ev)->mods & (_mods)) == (_mods))
+diff --git a/src/input/input_internal.h b/src/input/input_internal.h
+--- a/src/input/input_internal.h
++++ b/src/input/input_internal.h
+@@ -64,6 +64,7 @@ struct input_pointer {
+ 	enum pointer_kind kind;
+ 	enum input_ev_type action;
+ 	struct timespec last_click;
++	unsigned int click_count; /* consecutive clicks within the click window */
+ 	int32_t x;
+ 	int32_t y;
+ 
+diff --git a/src/input/input_pointer.c b/src/input/input_pointer.c
+--- a/src/input/input_pointer.c
++++ b/src/input/input_pointer.c
+@@ -48,7 +48,7 @@ static void pointer_dev_send_wheel(struct input_dev *dev, int32_t value)
+ }
+ 
+ static void pointer_dev_send_button(struct input_dev *dev, uint8_t button, bool pressed,
+-				    bool dbl_click)
++				    bool dbl_click, bool triple_click)
+ {
+ 	struct input_pointer_event pev = {0};
+ 
+@@ -56,6 +56,7 @@ static void pointer_dev_send_button(struct input_dev *dev, uint8_t button, bool
+ 	pev.button = button;
+ 	pev.pressed = pressed;
+ 	pev.double_click = dbl_click;
++	pev.triple_click = triple_click;
+ 
+ 	shl_hook_call(dev->input->pointer_hook, dev->input, &pev);
+ }
+@@ -179,6 +180,7 @@ void pointer_dev_button(struct input_dev *dev, uint16_t code, int32_t value)
+ 	uint64_t elapsed;
+ 	bool pressed = (value == 1);
+ 	bool dbl_click = false;
++	bool triple_click = false;
+ 
+ 	/* Only handle press and release events */
+ 	if (value > 1)
+@@ -190,23 +192,28 @@ void pointer_dev_button(struct input_dev *dev, uint16_t code, int32_t value)
+ 			clock_gettime(CLOCK_MONOTONIC, &tp);
+ 			elapsed = (tp.tv_sec - dev->pointer.last_click.tv_sec) * 1000 +
+ 				  (tp.tv_nsec - dev->pointer.last_click.tv_nsec) / 1000000;
+-			dbl_click = (elapsed < 500);
++			if (elapsed < 500)
++				dev->pointer.click_count++;
++			else
++				dev->pointer.click_count = 1;
++			dbl_click = (dev->pointer.click_count == 2);
++			triple_click = (dev->pointer.click_count >= 3);
+ 			dev->pointer.last_click = tp;
+ 			dev->pointer.pressed_button = 0; /* Button 0 = left */
+ 		} else {
+ 			dev->pointer.pressed_button = BUTTON_NONE; /* No button */
+ 		}
+-		pointer_dev_send_button(dev, 0, pressed, dbl_click);
++		pointer_dev_send_button(dev, 0, pressed, dbl_click, triple_click);
+ 		break;
+ 	case BTN_RIGHT:
+ 		dev->pointer.pressed_button = pressed ? 2 : BUTTON_NONE; /* Button 2 = right */
+-		pointer_dev_send_button(dev, 2, pressed, false);
++		pointer_dev_send_button(dev, 2, pressed, false, false);
+ 		break;
+ 	case BTN_TOOL_DOUBLETAP:
+ 	case BTN_TOOL_TRIPLETAP:
+ 	case BTN_MIDDLE:
+ 		dev->pointer.pressed_button = pressed ? 1 : BUTTON_NONE; /* Button 1 = middle */
+-		pointer_dev_send_button(dev, 1, pressed, false);
++		pointer_dev_send_button(dev, 1, pressed, false, false);
+ 		break;
+ 	case BTN_TOUCH:
+ 		dev->pointer.touchpaddown = pressed;
+diff --git a/src/terminal.c b/src/terminal.c
+--- a/src/terminal.c
++++ b/src/terminal.c
+@@ -1043,6 +1043,17 @@ static void update_selection(struct tsm_screen *console, unsigned int x, unsigne
+ 	tsm_screen_selection_target(console, x, y);
+ }
+ 
++/* Select the whole line the pointer is on (triple click), like gpm does.
++ * The selection spans from the first to the last column; trailing empty
++ * cells are trimmed by tsm_screen_selection_copy().
++ */
++static void select_line(struct kmscon_terminal *term)
++{
++	tsm_screen_selection_reset(term->console);
++	tsm_screen_selection_start(term->console, 0, term->pointer.posy);
++	tsm_screen_selection_target(term->console, term->cols - 1, term->pointer.posy);
++}
++
+ static void free_selection(struct kmscon_terminal *term)
+ {
+ 	if (!term->pointer.copy)
+@@ -1103,11 +1114,17 @@ static void handle_pointer_button(struct kmscon_terminal *term, struct input_poi
+ 	switch (ev->button) {
+ 	case 0:
+ 		if (ev->pressed) {
+-			if (ev->double_click) {
++			if (ev->triple_click) {
++				select_line(term);
++				copy_selection(term);
++				term->pointer.select = false;
++				redraw_all(term);
++			} else if (ev->double_click) {
+ 				tsm_screen_selection_word(term->console, term->pointer.posx,
+ 							  term->pointer.posy);
+ 				copy_selection(term);
+ 				term->pointer.select = false;
++				redraw_all(term);
+ 			} else {
+ 				term->pointer.select = true;
+ 				start_selection(term->console, term->pointer.posx,

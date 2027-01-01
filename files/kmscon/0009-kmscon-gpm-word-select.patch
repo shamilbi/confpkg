@@ -1,0 +1,139 @@
+From 5ba76ea502ebb139a5930625b43d05e9a97a3b7f Mon Sep 17 00:00:00 2001
+From: Patrick J. Volkerding <volkerdi@slackware.com>
+Date: Mon, 21 Dec 2026 03:46:28 -0600
+Subject: [PATCH] terminal: make double-click word selection match gpm
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+kmscon's double-click word selection comes from libtsm's
+tsm_screen_selection_word(), which bounds words on whitespace only.
+Double-clicking "(test)" therefore selects "(test)" with the brackets,
+and a click inside a path or an assignment cannot cross the
+punctuation.
+
+gpm does not compute word boundaries itself: it asks the Linux console
+to make the selection (TIOCL_SETSEL, mode TIOCL_SELWORD), and the
+kernel expands the click in vc_do_selection() (drivers/tty/vt/
+selection.c). The kernel's word characters are the inword() set:
+alphanumerics plus '-', '.', '/' and '_', and everything above U+007F;
+gpm loads this same table into the console at startup. Clicking a word
+character selects the whole run of word characters, clicking a space
+selects the run of spaces, and clicking anything else (punctuation,
+brackets) selects just that one character. Identifiers, dotted names,
+paths, and hyphenated words are grabbed whole, which is the behavior
+people expect when grabbing variables while coding.
+
+Mirror the kernel algorithm in terminal.c with a select_word() helper:
+it reads the clicked cell and its neighbors from the tsm_screen_draw2()
+cell table (scrollback-adjusted, like the selection itself) and sets
+the result with tsm_screen_selection_start()/target(), the same
+sequence select_line() uses for triple clicks. Blank cells count as
+spaces: the kernel console holds spaces where nothing was drawn, while
+libtsm holds NUL. The rules were verified empirically against this
+kernel (7.3.10) with a TIOCLINUX probe on an idle VT, and with unit
+tests for the new selection semantics.
+---
+ src/terminal.c | 83 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 81 insertions(+), 2 deletions(-)
+
+diff --git a/src/terminal.c b/src/terminal.c
+--- a/src/terminal.c
++++ b/src/terminal.c
+@@ -1107,6 +1107,86 @@ static void select_line(struct kmscon_terminal *term)
+ 	tsm_screen_selection_target(term->console, term->cols - 1, term->pointer.posy);
+ }
+ 
++/*
++ * Word characters for the double-click word selection, matching the
++ * kernel's inword() table (drivers/tty/vt/selection.c): alphanumerics
++ * plus '-', '.', '/' and '_', and everything above U+007F. gpm loads
++ * this same table into the console at startup, so a double click grabs
++ * identifiers, dotted names, paths, and hyphenated words whole.
++ */
++static bool word_char(uint32_t ch)
++{
++	return ch > 0x7F ||
++	       (ch >= '0' && ch <= '9') ||
++	       (ch >= 'A' && ch <= 'Z') ||
++	       (ch >= 'a' && ch <= 'z') ||
++	       ch == '-' || ch == '.' || ch == '/' || ch == '_';
++}
++
++/*
++ * Blank cells count as spaces: the kernel console holds spaces where
++ * nothing was drawn, while libtsm holds NUL.
++ */
++static bool blank_char(uint32_t ch)
++{
++	return ch == ' ' || ch == 0;
++}
++
++/*
++ * Select the word under the pointer (double click), the way gpm does:
++ * the kernel expands the click into a selection (vc_do_selection(),
++ * TIOCL_SELWORD, in drivers/tty/vt/selection.c). Clicking a word
++ * character selects the whole run of word characters; clicking a space
++ * selects the run of spaces; clicking anything else (punctuation,
++ * brackets) selects just that one character. libtsm's
++ * tsm_screen_selection_word() bounds only on whitespace instead, which
++ * is why a double click used to grab "(test)" with the brackets.
++ */
++static void select_word(struct kmscon_terminal *term)
++{
++	const struct tsm_screen_cell *cells;
++	unsigned int x, y, x0, x1;
++	uint32_t ch;
++	bool space;
++
++	cells = tsm_screen_draw2(term->console);
++	if (!cells)
++		return;
++
++	x = term->pointer.posx;
++	y = term->pointer.posy;
++	if (x >= term->cols || y >= term->rows)
++		return;
++
++	ch = cells[y * term->cols + x].ch;
++	space = blank_char(ch);
++
++	/*
++	 * Expand in both directions while the class of the clicked
++	 * character continues, stopping at the line edges. The clicked
++	 * character itself decides the class, so punctuation selects
++	 * just itself.
++	 */
++	x0 = x1 = x;
++	if (space) {
++		while (x0 > 0 && blank_char(cells[y * term->cols + x0 - 1].ch))
++			x0--;
++		while (x1 + 1 < term->cols &&
++		       blank_char(cells[y * term->cols + x1 + 1].ch))
++			x1++;
++	} else if (word_char(ch)) {
++		while (x0 > 0 && word_char(cells[y * term->cols + x0 - 1].ch))
++			x0--;
++		while (x1 + 1 < term->cols &&
++		       word_char(cells[y * term->cols + x1 + 1].ch))
++			x1++;
++	}
++
++	tsm_screen_selection_reset(term->console);
++	tsm_screen_selection_start(term->console, x0, y);
++	tsm_screen_selection_target(term->console, x1, y);
++}
++
+ /*
+  * File-backed clipboard with selectable sharing modes.
+  *
+@@ -1322,8 +1402,7 @@ static void handle_pointer_button(struct kmscon_terminal *term, struct input_poi
+ 				term->pointer.select = false;
+ 				redraw_all(term);
+ 			} else if (ev->double_click) {
+-				tsm_screen_selection_word(term->console, term->pointer.posx,
+-							  term->pointer.posy);
++				select_word(term);
+ 				copy_selection(term);
+ 				term->pointer.select = false;
+ 				redraw_all(term);

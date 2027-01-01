@@ -1,0 +1,257 @@
+From 3ae01f07be77ce257162934741a24e6800e99c84 Mon Sep 17 00:00:00 2001
+From: Patrick J. Volkerding <volkerdi@slackware.com>
+Date: Sun, 20 Dec 2026 17:49:32 -0600
+Subject: [PATCH] terminal: add --gpm-style-cursor for a gpm-style complement cursor
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The classic gpm mouse cursor highlights the character cell under the
+pointer: the kernel's complement_pos() (drivers/tty/vt/vt.c, triggered
+by TIOCL_SETSEL/TIOCL_SELPOINTER from gpm) XORs the cell's foreground
+and background color bits (vc_complement_mask, 0x7700), so the cell
+keeps its character while its colors invert, and gpm reports pointer
+positions in cell units, so the highlight jumps from cell to cell.
+kmscon instead draws a thin I-beam glyph that follows the pointer
+pixel by pixel.
+
+Add a --gpm-style-cursor option (default off) that makes the kmscon
+cursor behave like the gpm one: the character cell under the pointer
+is drawn with its foreground and background colors swapped (the same
+swap libtsm applies to the selection highlight), at its grid position.
+Movement is quantized to rows and columns by the cell grid itself, the
+character under the cursor stays visible inverted, and the cell is
+repainted normally when the pointer moves away.
+
+The complement depends on the screen content, so this needs the
+software cursor: --gpm-style-cursor skips the hardware cursor setup
+(its static bitmap cannot track content). The cell is taken from the
+tsm_screen_draw2() table kmscon_text_draw() already built for the
+current frame and drawn through the backends' normal per-cell paths
+via a new kmscon_text_draw_pointer_cell() op. Without the flag,
+behavior is unchanged.
+
+---
+ src/config.c       |  5 +++++
+ src/config.h       |  2 ++
+ src/render/bbulk.c | 11 +++++++++++
+ src/render/gltex.c | 11 +++++++++++
+ src/render/text.c  | 23 +++++++++++++++++++++++
+ src/render/text.h  |  4 ++++
+ src/terminal.c     | 48 +++++++++++++++++++++++++++++++++++++++++++++++-
+ 7 files changed, 103 insertions(+), 1 deletion(-)
+
+diff --git a/src/config.c b/src/config.c
+--- a/src/config.c
++++ b/src/config.c
+@@ -145,6 +145,10 @@ static void print_help()
+ 		"\t                                 Invert mouse wheel direction\n"
+ 		"\t    --soft-cursor              [off]\n"
+ 		"\t                                 Force software cursor\n"
++		"\t    --gpm-style-cursor         [off]\n"
++		"\t                                 Complement the cell under\n"
++		"\t                                 the pointer, quantized to\n"
++		"\t                                 character cells, like gpm\n"
+ 		"\t    --dpms-timeout <secs>      [600]\n"
+ 		"\t                                 Screen timeout in seconds (0=off)\n"
+ 		"\t    --cursor-timeout <secs>    [5]\n"
+@@ -1027,6 +1031,7 @@ int kmscon_conf_new(struct conf_ctx **out)
+ 		CONF_OPTION_BOOL(0, "mouse", &conf->mouse, true),
+ 		CONF_OPTION_BOOL(0, "natural-scrolling", &conf->natural_scrolling, false),
+ 		CONF_OPTION_BOOL(0, "soft-cursor", &conf->soft_cursor, false),
++		CONF_OPTION_BOOL(0, "gpm-style-cursor", &conf->gpm_style_cursor, false),
+ 		CONF_OPTION_UINT(0, "dpms-timeout", &conf->dpms_timeout, 600),
+ 		CONF_OPTION_UINT(0, "cursor-timeout", &conf->cursor_timeout, 5),
+ 
+diff --git a/src/config.h b/src/config.h
+--- a/src/config.h
++++ b/src/config.h
+@@ -147,6 +147,8 @@ struct kmscon_conf_t {
+ 	bool natural_scrolling;
+ 	/* Force software cursor */
+ 	bool soft_cursor;
++	/* Gpm-style cursor: complement the cell under the pointer */
++	bool gpm_style_cursor;
+ 	/* DPMS screen timeout in seconds (0 = disabled) */
+ 	unsigned int dpms_timeout;
+ 	/* Hide the mouse cursor after this many idle seconds (0 = disabled) */
+diff --git a/src/render/bbulk.c b/src/render/bbulk.c
+--- a/src/render/bbulk.c
++++ b/src/render/bbulk.c
+@@ -580,6 +580,16 @@ static int bbulk_draw_pointer(struct kmscon_text *txt, unsigned int pointer_x,
+ 	return 0;
+ }
+ 
++/*
++ * Gpm-style cursor: draw the character cell under the pointer (its colors
++ * already complemented by the caller) at its grid position.
++ */
++static int bbulk_draw_pointer_cell(struct kmscon_text *txt, const struct tsm_screen_cell *cell,
++				   unsigned int posx, unsigned int posy)
++{
++	return bbulk_draw_cell(txt, cell, posx, posy);
++}
++
+ static void add_damage(struct bbulk *bb, struct video_rect *r)
+ {
+ 	struct video_rect *out = &bb->damage_rects[bb->damage_rect_len];
+@@ -700,6 +710,7 @@ struct kmscon_text_ops kmscon_text_bbulk_ops = {
+ 	.prepare = bbulk_prepare,
+ 	.draw = bbulk_draw,
+ 	.draw_pointer = bbulk_draw_pointer,
++	.draw_pointer_cell = bbulk_draw_pointer_cell,
+ 	.render = bbulk_render,
+ 	.abort = NULL,
+ };
+diff --git a/src/render/gltex.c b/src/render/gltex.c
+--- a/src/render/gltex.c
++++ b/src/render/gltex.c
+@@ -686,6 +686,16 @@ static int gltex_draw_pointer(struct kmscon_text *txt, unsigned int x, unsigned
+ 	return 0;
+ }
+ 
++/*
++ * Gpm-style cursor: draw the character cell under the pointer (its colors
++ * already complemented by the caller) at its grid position.
++ */
++static int gltex_draw_pointer_cell(struct kmscon_text *txt, const struct tsm_screen_cell *cell,
++				   unsigned int posx, unsigned int posy)
++{
++	return gltex_draw_cell(txt, cell, posx, posy);
++}
++
+ static int gltex_render(struct kmscon_text *txt)
+ {
+ 	struct gltex *gt = txt->data;
+@@ -753,6 +763,7 @@ struct kmscon_text_ops kmscon_text_gltex_ops = {
+ 	.prepare = gltex_prepare,
+ 	.draw = gltex_draw,
+ 	.draw_pointer = gltex_draw_pointer,
++	.draw_pointer_cell = gltex_draw_pointer_cell,
+ 	.render = gltex_render,
+ 	.abort = NULL,
+ };
+diff --git a/src/render/text.c b/src/render/text.c
+--- a/src/render/text.c
++++ b/src/render/text.c
+@@ -493,6 +493,29 @@ int kmscon_text_draw_pointer(struct kmscon_text *txt, unsigned int x, unsigned i
+ 	return txt->ops->draw_pointer(txt, x, y);
+ }
+ 
++/**
++ * kmscon_text_draw_pointer_cell:
++ * @txt: valid text renderer
++ * @cell: the cell to draw (its colors already complemented by the caller)
++ * @posx: cell column
++ * @posy: cell row
++ *
++ * This draws a single screen cell at its grid position. It is used to
++ * render the gpm-style mouse cursor, which complements the character
++ * cell under the pointer. You must precede this call with
++ * kmscon_text_prepare().
++ *
++ * Returns: 0 on success or negative error code if it couldn't be drawn.
++ */
++int kmscon_text_draw_pointer_cell(struct kmscon_text *txt, const struct tsm_screen_cell *cell,
++				  unsigned int posx, unsigned int posy)
++{
++	if (!txt || !cell || !txt->rendering || !txt->ops->draw_pointer_cell)
++		return -EINVAL;
++
++	return txt->ops->draw_pointer_cell(txt, cell, posx, posy);
++}
++
+ /**
+  * kmscon_text_render:
+  * @txt: valid text renderer
+diff --git a/src/render/text.h b/src/render/text.h
+--- a/src/render/text.h
++++ b/src/render/text.h
+@@ -89,6 +89,8 @@ struct kmscon_text_ops {
+ 	int (*draw)(struct kmscon_text *txt, const struct tsm_screen_cell *cells,
+ 		    struct kmscon_cursor *cursor);
+ 	int (*draw_pointer)(struct kmscon_text *txt, unsigned int x, unsigned int y);
++	int (*draw_pointer_cell)(struct kmscon_text *txt, const struct tsm_screen_cell *cell,
++				 unsigned int posx, unsigned int posy);
+ 	int (*render)(struct kmscon_text *txt);
+ 	void (*abort)(struct kmscon_text *txt);
+ };
+@@ -119,6 +121,8 @@ int kmscon_text_rotate(struct kmscon_text *txt, enum Orientation orientation);
+ int kmscon_text_prepare(struct kmscon_text *txt, struct tsm_screen_attr *attr, bool blinking);
+ int kmscon_text_draw(struct kmscon_text *txt, struct tsm_screen *con, bool cursor_blink);
+ int kmscon_text_draw_pointer(struct kmscon_text *txt, unsigned int x, unsigned int y);
++int kmscon_text_draw_pointer_cell(struct kmscon_text *txt, const struct tsm_screen_cell *cell,
++				  unsigned int posx, unsigned int posy);
+ int kmscon_text_render(struct kmscon_text *txt);
+ void kmscon_text_abort(struct kmscon_text *txt);
+ 
+diff --git a/src/terminal.c b/src/terminal.c
+--- a/src/terminal.c
++++ b/src/terminal.c
+@@ -145,11 +145,52 @@ static void coord_to_cell(struct kmscon_terminal *term, int32_t x, int32_t y, un
+ 	*posy = min(y / fh, h - 1);
+ }
+ 
++/*
++ * Gpm-style cursor: complement the character cell under the pointer, the
++ * way the kernel does it for gpm (complement_pos() in drivers/tty/vt/vt.c,
++ * triggered by TIOCL_SETSEL/TIOCL_SELPOINTER): the cell keeps its
++ * character, its foreground and background colors are swapped. Drawing
++ * the cell at its grid position makes the cursor move quantized to rows
++ * and columns, like gpm.
++ */
++static void draw_pointer_complement(struct screen *scr)
++{
++	const struct tsm_screen_cell *cells;
++	struct tsm_screen_cell cell;
++	struct kmscon_terminal *term = scr->term;
++	unsigned int posx, posy, w, h;
++	uint8_t tmp;
++
++	cells = tsm_screen_draw2(term->console);
++	w = tsm_screen_get_width(term->console);
++	h = tsm_screen_get_height(term->console);
++	posx = term->pointer.posx;
++	posy = term->pointer.posy;
++
++	if (!cells || !w || !h || posx >= w || posy >= h || posx >= scr->txt->cols ||
++	    posy >= scr->txt->rows)
++		return;
++
++	cell = cells[posy * w + posx];
++
++	/* swap foreground and background colors, like the selection highlight */
++	tmp = cell.fg.r; cell.fg.r = cell.bg.r; cell.bg.r = tmp;
++	tmp = cell.fg.g; cell.fg.g = cell.bg.g; cell.bg.g = tmp;
++	tmp = cell.fg.b; cell.fg.b = cell.bg.b; cell.bg.b = tmp;
++
++	kmscon_text_draw_pointer_cell(scr->txt, &cell, posx, posy);
++}
++
+ static void draw_pointer(struct screen *scr)
+ {
+ 	if (!scr->term->pointer.visible || scr->hw_cursor || !scr->term->font)
+ 		return;
+ 
++	if (scr->term->conf->gpm_style_cursor) {
++		draw_pointer_complement(scr);
++		return;
++	}
++
+ 	if (scr->scaled) {
+ 		int32_t x, y;
+ 
+@@ -876,7 +917,12 @@ int terminal_add_display(struct kmscon_terminal *term, struct display *disp)
+ 
+ 	terminal_update_size_notify(term);
+ 
+-	if (term->conf->mouse && !term->conf->soft_cursor)
++	/*
++	 * The gpm-style cursor complements the cell under the pointer, which
++	 * needs the software cursor: the hardware cursor is a static bitmap
++	 * and cannot track the screen content.
++	 */
++	if (term->conf->mouse && !term->conf->soft_cursor && !term->conf->gpm_style_cursor)
+ 		setup_hw_cursor(scr);
+ 
+ 	log_notice("Display %s[%s] with backend [%s] text renderer [%s] font engine [%s] Cursor "

@@ -1,0 +1,224 @@
+From 5a7bcacea8ddd966517ac3829e7dc0a654459090 Mon Sep 17 00:00:00 2001
+From: Patrick J. Volkerding <volkerdi@slackware.com>
+Date: Sun, 20 Dec 2026 14:00:37 -0600
+Subject: [PATCH] input: synthesize clicks for touchpad tap gestures
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Double- and triple-click selection works when tapping a mouse button or
+pressing a physical clickpad button, but not when tapping the touchpad:
+the tap moves the pointer yet never produces a click.
+
+Modern touchpads are HID multitouch devices (i2c-hid, handled by the
+hid-multitouch driver). Their kernel driver reports finger contacts to
+evdev as pointer emulation only - BTN_TOUCH, ABS_X/ABS_Y and
+BTN_TOOL_FINGER - and does not turn a tap into a button click; that is
+done by userspace toolkits such as libinput in X11/Wayland. kmscon reads
+raw evdev, so a tap never produces a BTN_LEFT event and the click
+counting in pointer_dev_button() only ever sees genuine button presses.
+Touchpads whose driver does report tap clicks natively (Synaptics
+firmware reporting the button bits of a packet, Win8-PTP clickpads) are
+unaffected by the gap.
+
+Synthesize a click for tap gestures in the input layer: when a contact
+(BTN_TOUCH) is released within 500ms, without moving past a tenth of
+the axis range, with a single finger (no BTN_TOOL_DOUBLETAP..QUINTTAP)
+and without the driver having reported a BTN_LEFT press during the
+contact, report a left-button press/release through the same click
+counting as native presses, so two taps select a word and three select
+the line. Drivers that do report tap clicks are not double-counted: a
+BTN_LEFT press seen during the contact suppresses the synthesis, and a
+native press arriving right after a synthesized click (Synaptics
+packet order reports BTN_TOUCH before the buttons of the same packet)
+is dropped as a duplicate. Verified with unit tests feeding tap streams
+through the input layer, and end-to-end with a simulated hid-multitouch
+device on uinput: taps select and copy, native-click orderings count
+exactly once per tap, and a moving contact does not click.
+---
+ src/input/input_internal.h |  15 ++++++
+ src/input/input_pointer.c  | 123 +++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 138 insertions(+)
+
+diff --git a/src/input/input_internal.h b/src/input/input_internal.h
+--- a/src/input/input_internal.h
++++ b/src/input/input_internal.h
+@@ -72,6 +72,21 @@ struct input_pointer {
+ 	bool touchpad_needs_sync_off_x;
+ 	bool touchpad_needs_sync_off_y;
+ 
++	/*
++	 * Tap-to-click synthesis state (see pointer_dev_tap_click() in
++	 * input_pointer.c): tracks a BTN_TOUCH contact so that a tap
++	 * gesture can be turned into a click for devices whose driver
++	 * does not report taps as button presses.
++	 */
++	bool tap_moved;		 /* contact moved past the tap threshold */
++	bool tap_multitouch;	 /* more than one finger contacted */
++	bool tap_native_click;	 /* driver reported BTN_LEFT during contact */
++	bool tap_synth_pending;	 /* next BTN_LEFT duplicates the synthesis */
++	int32_t tap_raw_x;	 /* first ABS_X value seen during contact */
++	int32_t tap_raw_y;	 /* first ABS_Y value seen during contact */
++	int tap_raw_seen;	 /* bitmask: bit0=ABS_X seen, bit1=ABS_Y seen */
++	struct timespec tap_start; /* contact start time */
++
+ 	int32_t off_x;
+ 	int32_t off_y;
+ 
+diff --git a/src/input/input_pointer.c b/src/input/input_pointer.c
+--- a/src/input/input_pointer.c
++++ b/src/input/input_pointer.c
+@@ -98,6 +98,95 @@ void pointer_dev_rel(struct input_dev *dev, uint16_t code, int32_t value)
+ 	}
+ }
+ 
++/*
++ * Tap-to-click synthesis for touch devices.
++ *
++ * Kernel touchpad drivers (hid-multitouch and friends) report finger
++ * contacts as BTN_TOUCH + ABS + BTN_TOOL_* pointer emulation, but they
++ * do not turn a tap into a button click - that is done by userspace
++ * toolkits such as libinput. kmscon reads raw evdev, so taps would
++ * never produce a click. Synthesize one here for gestures that look
++ * like a tap: a contact that is released quickly, without moving past
++ * a small fraction of the axis range, with a single finger, and without
++ * the driver reporting a button press of its own.
++ *
++ * Devices whose driver does report tap clicks natively (Synaptics
++ * firmware, Win8-PTP clickpads) must not be double-counted:
++ *  - a BTN_LEFT press seen during the contact marks the gesture as
++ *    natively clicked and suppresses the synthesis,
++ *  - a native press arriving right after the synthesized click (the
++ *    Synaptics packet order reports BTN_TOUCH before the buttons of
++ *    the same packet) is suppressed via tap_synth_pending.
++ */
++#define TAP_DURATION_MS 500 /* longest contact still counted as a tap */
++#define TAP_MOVE_DIV 10	 /* movement past span/N is no longer a tap */
++
++static void pointer_dev_tap_motion(struct input_dev *dev, uint16_t code, int32_t value)
++{
++	int bit = (code == ABS_X) ? 0 : 1;
++	int32_t *raw = (code == ABS_X) ? &dev->pointer.tap_raw_x
++				       : &dev->pointer.tap_raw_y;
++	int32_t span = (code == ABS_X) ? (dev->pointer.max_x - dev->pointer.min_x)
++				       : (dev->pointer.max_y - dev->pointer.min_y);
++	int32_t delta;
++
++	if (!(dev->pointer.tap_raw_seen & (1 << bit))) {
++		*raw = value;
++		dev->pointer.tap_raw_seen |= (1 << bit);
++		return;
++	}
++
++	delta = value - *raw;
++	if (delta < 0)
++		delta = -delta;
++	if (span > 0 && delta * TAP_MOVE_DIV > span)
++		dev->pointer.tap_moved = true;
++}
++
++static void pointer_dev_tap_click(struct input_dev *dev)
++{
++	struct timespec tp;
++	uint64_t elapsed;
++	bool dbl_click = false;
++	bool triple_click = false;
++
++	if (dev->pointer.tap_moved || dev->pointer.tap_multitouch ||
++	    dev->pointer.tap_native_click)
++		return;
++
++	clock_gettime(CLOCK_MONOTONIC, &tp);
++	elapsed = (tp.tv_sec - dev->pointer.tap_start.tv_sec) * 1000 +
++		  (tp.tv_nsec - dev->pointer.tap_start.tv_nsec) / 1000000;
++	if (elapsed >= TAP_DURATION_MS)
++		return;
++
++	/*
++	 * Same click counting as a native BTN_LEFT press: two taps
++	 * within the click window select a word, three select the line.
++	 */
++	elapsed = (tp.tv_sec - dev->pointer.last_click.tv_sec) * 1000 +
++		  (tp.tv_nsec - dev->pointer.last_click.tv_nsec) / 1000000;
++	if (elapsed < 500)
++		dev->pointer.click_count++;
++	else
++		dev->pointer.click_count = 1;
++	dbl_click = (dev->pointer.click_count == 2);
++	triple_click = (dev->pointer.click_count >= 3);
++	dev->pointer.last_click = tp;
++
++	dev->pointer.pressed_button = 0; /* Button 0 = left */
++	pointer_dev_send_button(dev, 0, true, dbl_click, triple_click);
++	pointer_dev_send_button(dev, 0, false, false, false);
++	dev->pointer.pressed_button = BUTTON_NONE; /* No button */
++
++	/*
++	 * Remember that this click was synthesized, so that a driver
++	 * reporting the tap's button after the contact ended does not
++	 * add a second click on top of it.
++	 */
++	dev->pointer.tap_synth_pending = true;
++}
++
+ static void pointer_dev_abs_x(struct input_dev *dev, int32_t value)
+ {
+ 	switch (dev->pointer.kind) {
+@@ -164,6 +253,9 @@ static void pointer_dev_abs_y(struct input_dev *dev, int32_t value)
+ 
+ void pointer_dev_abs(struct input_dev *dev, uint16_t code, int32_t value)
+ {
++	if (dev->pointer.touchpaddown && (code == ABS_X || code == ABS_Y))
++		pointer_dev_tap_motion(dev, code, value);
++
+ 	switch (code) {
+ 	case ABS_X:
+ 		pointer_dev_abs_x(dev, value);
+@@ -186,9 +278,31 @@ void pointer_dev_button(struct input_dev *dev, uint16_t code, int32_t value)
+ 	if (value > 1)
+ 		return;
+ 
++	/*
++	 * More than one finger contacted: a multi-finger tap is not a
++	 * left click (BTN_TOOL_DOUBLETAP & co. are mapped to the middle
++	 * button below). The finger-count codes are not contiguous
++	 * (QUINTTAP is 0x148, DOUBLETAP..QUADTAP are 0x14d..0x14f).
++	 */
++	if (pressed && dev->pointer.touchpaddown &&
++	    (code == BTN_TOOL_DOUBLETAP || code == BTN_TOOL_TRIPLETAP ||
++	     code == BTN_TOOL_QUADTAP || code == BTN_TOOL_QUINTTAP))
++		dev->pointer.tap_multitouch = true;
++
+ 	switch (code) {
+ 	case BTN_LEFT:
+ 		if (pressed) {
++			if (dev->pointer.tap_synth_pending) {
++				/*
++				 * Duplicate of a synthesized tap click
++				 * that the driver reported after the
++				 * contact ended.
++				 */
++				dev->pointer.tap_synth_pending = false;
++				break;
++			}
++			if (dev->pointer.touchpaddown)
++				dev->pointer.tap_native_click = true;
+ 			clock_gettime(CLOCK_MONOTONIC, &tp);
+ 			elapsed = (tp.tv_sec - dev->pointer.last_click.tv_sec) * 1000 +
+ 				  (tp.tv_nsec - dev->pointer.last_click.tv_nsec) / 1000000;
+@@ -220,6 +334,15 @@ void pointer_dev_button(struct input_dev *dev, uint16_t code, int32_t value)
+ 		if (pressed) {
+ 			dev->pointer.touchpad_needs_sync_off_x = true;
+ 			dev->pointer.touchpad_needs_sync_off_y = true;
++			/* start tap-to-click tracking for this contact */
++			dev->pointer.tap_moved = false;
++			dev->pointer.tap_multitouch = false;
++			dev->pointer.tap_native_click = false;
++			dev->pointer.tap_synth_pending = false;
++			dev->pointer.tap_raw_seen = 0;
++			clock_gettime(CLOCK_MONOTONIC, &dev->pointer.tap_start);
++		} else {
++			pointer_dev_tap_click(dev);
+ 		}
+ 		break;
+ 	default:

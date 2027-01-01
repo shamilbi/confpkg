@@ -1,0 +1,235 @@
+From 6bdae39ae374f8fc3f58cb2f7819fa9b8e8fc289 Mon Sep 17 00:00:00 2001
+From: Patrick J. Volkerding <volkerdi@slackware.com>
+Date: Tue, 29 Dec 2026 16:41:34 -0600
+Subject: [PATCH] terminal: join copied selection lines gpm-style
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+A gpm paste joins the lines of a selection: the kernel builds the
+selection buffer line by line (vc_selection_store_chars() in
+drivers/tty/vt/selection.c), and where a selected line runs into the
+end of the screen row it strips the trailing blanks and appends a '\r'
+separator -- but only if the line really ended on a blank; a line
+ending on a printed character is concatenated with the next one. On a
+unicode console the empty cells past the text of a short line read
+back as blanks, so short lines come out separated, while a
+soft-wrapped line that fills its row and ends on a printed character
+is joined -- which is what makes a long command line survive the
+copy.
+
+kmscon's copy kept a '\n' separator between every line and only
+stripped the trailing blanks, so a wrapped command line was split at
+the row boundary and pasted back broken. Add join_selection_lines(),
+which reproduces the gpm rule: a line counts as full when its cells
+reach the last column -- the screen width and the column the
+selection started at are passed in, because libtsm trims the
+trailing empty cells and a short line cannot be told from its text
+alone. A full row ending on a printed character joins with the next
+line, with one deviation that protects the wrapped command: a full
+row ending on a single blank joins with the blank kept, since a long
+command often wraps right on a space; two or more trailing blanks are
+a real line break and are stripped. A short line ends on the empty
+cells gpm reads as blanks, so it is separated like a line ending on
+blanks. The last line carries no separator; its trailing blanks are
+stripped as before. The kernel spells the separator '\r' because a
+gpm paste goes through the console line discipline, where ICRNL turns
+it into a newline; kmscon pastes straight into the child's pty and
+the clipboard file is standard text, so '\n' is the equivalent.
+
+Verified with unit tests and an end-to-end drag copy check against
+the built binary.
+---
+ src/terminal.c | 152 ++++++++++++++++++++++++++++++++++++++++++++++-----------
+ 1 file changed, 124 insertions(+), 28 deletions(-)
+
+diff --git a/src/terminal.c b/src/terminal.c
+--- a/src/terminal.c
++++ b/src/terminal.c
+@@ -79,6 +79,8 @@ struct kmscon_pointer {
+ 	int32_t y;
+ 	unsigned int posx;
+ 	unsigned int posy;
++	unsigned int sel_x0;	/* cell x where the selection started */
++	unsigned int sel_y0;	/* cell y where the selection started */
+ 	char *copy;
+ 	int copy_len;
+ 	struct timespec copy_time; /* when copy was made, CLOCK_REALTIME */
+@@ -1339,48 +1341,135 @@ static void free_selection(struct kmscon_terminal *term)
+ 	term->pointer.copy_len = 0;
+ }
+ 
++/* count the UTF-8 characters of a line; each is one screen cell */
++static unsigned int count_cells(const char *s, const char *end)
++{
++	unsigned int n = 0;
++
++	while (s < end) {
++		if (((unsigned char)*s & 0xc0) != 0x80)
++			n++;
++		s++;
++	}
++	return n;
++}
++
+ /*
+- * Strip the trailing spaces off each line of a copied selection, the
+- * way the kernel does it for gpm ("strip trailing blanks from line" in
+- * drivers/tty/vt/selection.c). The libtsm copy already trims trailing
+- * empty cells (calc_line_len() stops at the last non-zero cell), but
+- * space characters that were actually written to the line are kept;
+- * gpm drops them. Lines are separated by '\n'; the buffer returned by
+- * tsm_screen_selection_copy() carries no trailing newline.
++ * Join the lines of a copied selection the way a gpm paste does.
++ *
++ * The kernel stores the gpm selection buffer line by line
++ * (vc_selection_store_chars() in drivers/tty/vt/selection.c): where
++ * a selected line runs into the end of the screen row, it strips the
++ * trailing blanks and appends a '\r' separator -- but only if the
++ * line really ended on a blank; a line ending on a printed character
++ * is concatenated with the next one. On a unicode console the empty
++ * cells past the text of a short line read back as blanks, so short
++ * lines come out separated, while a soft-wrapped line that fills its
++ * row and ends on a printed character is joined -- which is what
++ * makes a long command line survive the copy.
++ *
++ * The libtsm copy trims the trailing empty cells (calc_line_len()
++ * stops at the last non-zero cell), so a short line cannot be told
++ * from its text alone: the caller passes the screen width and the
++ * column the selection started at, and a line counts as full when
++ * its cells reach the last column. One deviation protects the
++ * wrapped command: a full row ending on a single blank is joined
++ * with the blank kept, since a long command often wraps right on a
++ * space; two or more trailing blanks are a real line break and are
++ * stripped. A short line ends on the empty cells gpm reads as
++ * blanks, so it is separated like a line ending on blanks. The last
++ * line carries no separator; its trailing blanks are stripped as
++ * before. The kernel spells the separator '\r' because a gpm paste
++ * goes through the console line discipline, where ICRNL turns it
++ * into a newline; kmscon pastes straight into the child's pty and
++ * the clipboard file is standard text, so '\n' is the equivalent.
+  */
+-static void strip_trailing_spaces(char *buf)
++static void join_selection_lines(char *buf, unsigned int cols, unsigned int off)
+ {
+-	char *read, *write, *line_start, *end;
++	char *read, *write, *line_start;
++	bool first = true;
+ 
+ 	read = write = line_start = buf;
+-	while (*read) {
+-		if (*read != '\n') {
+-			read++;
+-			continue;
+-		}
++	while (1) {
++		char *end, *last_nonspace;
++		unsigned int cells, trailing;
++		bool full;
++
++		/* find the end of this line: the '\n' or the string end */
+ 		end = read;
+-		while (end > line_start && end[-1] == ' ')
+-			end--;
+-		memmove(write, line_start, (size_t)(end - line_start));
+-		write += end - line_start;
+-		*write++ = '\n';
+-		read++;
+-		line_start = read;
+-	}
+-	end = read;
+-	while (end > line_start && end[-1] == ' ')
+-		end--;
+-	memmove(write, line_start, (size_t)(end - line_start));
+-	write += end - line_start;
++		while (*end && *end != '\n')
++			end++;
++
++		last_nonspace = end;
++		while (last_nonspace > line_start && last_nonspace[-1] == ' ')
++			last_nonspace--;
++		trailing = (unsigned int)(end - last_nonspace);
++
++		/* the first buffer line holds the selection start, whose
++		 * content begins at the start cell (an upward drag starts
++		 * at the release cell), so it is full when it reaches the
++		 * last column from there; if the start line contributed
++		 * nothing, this is the next row, full at cols cells
++		 */
++		cells = count_cells(line_start, end);
++		if (first) {
++			full = cells == cols || (off && cells == cols - off);
++			first = false;
++		} else {
++			full = cells == cols;
++		}
++
++		if (*end) {
++			/* an intermediate line */
++			if (full && trailing <= 1) {
++				/* join the lines, keeping a single
++				 * trailing blank (the space a long
++				 * command happens to wrap right on)
++				 */
++				memmove(write, line_start,
++				    (size_t)(end - line_start));
++				write += end - line_start;
++			} else {
++				/* a real line break: strip the trailing
++				 * blanks and separate the lines
++				 */
++				memmove(write, line_start,
++				    (size_t)(last_nonspace - line_start));
++				write += last_nonspace - line_start;
++				*write++ = '\n';
++			}
++			read = end + 1;
++			line_start = read;
++		} else {
++			/* the last line: strip the trailing blanks, no
++			 * separator follows
++			 */
++			memmove(write, line_start,
++			    (size_t)(last_nonspace - line_start));
++			write += last_nonspace - line_start;
++			break;
++		}
++	}
+ 	*write = '\0';
+ }
+ 
+ static void copy_selection(struct kmscon_terminal *term)
+ {
++	unsigned int off;
++
+ 	free_selection(term);
+ 	term->pointer.copy_len = tsm_screen_selection_copy(term->console, &term->pointer.copy);
+ 	if (term->pointer.copy_len > 0) {
+-		strip_trailing_spaces(term->pointer.copy);
++		/* the first buffer line is the selection start line: its
++		 * content begins at the start cell, so that line is full
++		 * when it reaches the last column from there; an upward
++		 * drag starts at the release cell instead
++		 */
++		if (term->pointer.sel_y0 <= term->pointer.posy)
++			off = term->pointer.sel_x0;
++		else
++			off = term->pointer.posx;
++		join_selection_lines(term->pointer.copy, term->cols, off);
+ 		term->pointer.copy_len = strlen(term->pointer.copy);
+ 	}
+ 	if (term->pointer.copy_len > 0 &&
+@@ -1438,6 +1527,13 @@ static void handle_pointer_button(struct kmscon_terminal *term, struct input_poi
+ 	switch (ev->button) {
+ 	case 0:
+ 		if (ev->pressed) {
++			/*
++			 * Remember where the selection starts: the copy
++			 * joins lines against the screen width, and the
++			 * first line's content begins at the start cell.
++			 */
++			term->pointer.sel_x0 = term->pointer.posx;
++			term->pointer.sel_y0 = term->pointer.posy;
+ 			/*
+ 			 * A selection is starting (single, double, or
+ 			 * triple click): hide the pointer until the

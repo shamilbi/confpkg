@@ -1,0 +1,51 @@
+From 36e0695546e51711ed8da57efdb55b3d7e48a5e0 Mon Sep 17 00:00:00 2001
+From: Patrick J. Volkerding <volkerdi@slackware.com>
+Date: Sun, 20 Dec 2026 16:25:36 -0600
+Subject: [PATCH] terminal: Shift bypasses mouse reporting so selection keeps working
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+While an application has mouse tracking enabled, kmscon forwards every
+pointer event to it and skips its own mouse handling: no drag selection,
+no copy on release, no middle-click paste, no wheel scrollback. The
+terminal-side selection features -- double- and triple-click select,
+the shared clipboard, middle-click paste, wheel scrollback -- are
+therefore dead whenever such an application runs. This has come up one
+application at a time: links claimed the mouse and was patched not to
+(the 0002 patch in the Slackware links package), and Claude Code now
+claims ?1000h ?1002h ?1003h ?1006h at startup under any TERM, with no
+setting to release the claim other than running it with
+CLAUDE_CODE_DISABLE_MOUSE=1.
+
+xterm has long had the general answer: a held Shift overrides mouse
+reporting, so the user can always reach the terminal's own selection
+and paste. Add the same bypass: when Shift is held, pointer events are
+no longer forwarded but fall through to kmscon's normal handling --
+drag selection, double/triple-click select-and-copy into the shared
+clipboard, middle-click paste, and wheel scrollback (Ctrl + wheel
+still zooms). The check reuses input_get_mods(), which the wheel case
+in the same switch already calls, and INPUT_SHIFT_MASK from the input
+layer's modifier enum. Pointer devices without a keyboard cannot hold
+Shift and are unaffected.
+
+Applications that expect to receive Shift+click events through mouse
+tracking no longer see them; TUIs that distinguish Shift+click are
+rare, and the trade follows xterm's convention.
+---
+ src/terminal.c |    1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/src/terminal.c b/src/terminal.c
+--- a/src/terminal.c
++++ b/src/terminal.c
+@@ -1443,7 +1443,8 @@
+ 	}
+ 
+ 	if (tsm_vte_get_mouse_mode(term->vte) != TSM_MOUSE_TRACK_DISABLE &&
+-	    ev->event != POINTER_SYNC) {
++	    ev->event != POINTER_SYNC &&
++	    !(input_get_mods(term->input) & INPUT_SHIFT_MASK)) {
+ 		forward_pointer_event(term, ev);
+ 		return;
+ 	}

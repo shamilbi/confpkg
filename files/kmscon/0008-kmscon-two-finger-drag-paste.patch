@@ -1,0 +1,139 @@
+From ac5a496d02ae05bcfeb2c5020595f0437f0a6f49 Mon Sep 17 00:00:00 2001
+From: Patrick J. Volkerding <volkerdi@slackware.com>
+Date: Sun, 20 Dec 2026 17:00:03 -0600
+Subject: [PATCH] input: defer the multitouch middle click so two-finger drags don't paste
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The kernel's multitouch pointer emulation raises BTN_TOOL_DOUBLETAP
+(and TRIPLETAP/QUADTAP/QUINTTAP) when the second finger lands, and
+holds the code for the whole multi-finger gesture. The input layer
+maps those tool counts straight to middle-button press/release
+events, and a middle-button press pastes the clipboard: on a
+buttonless touchpad, every two-finger drag or scroll pastes the
+clipboard when the second finger lands. That became noticeable once
+tap-to-click synthesis (the 0006 patch in the Slackware kmscon
+package) made touchpad taps usable at all, because a two-finger tap
+is then the only paste gesture on such a device -- and the drag that
+must not paste looks identical at touchdown.
+
+A tool count is a gesture indicator, not a button event: whether the
+gesture is a tap or a drag is only knowable once the contact ends.
+Defer the mapping instead. While a touchpad contact is being tracked,
+swallow the DOUBLETAP/TRIPLETAP press and release, and let
+pointer_dev_tap_click() -- which already runs at the end of the
+contact for the single-finger synthesis -- synthesize the middle
+click press+release if the gesture was tap-like: released quickly
+(under TAP_DURATION_MS) and without moving past span/TAP_MOVE_DIV.
+This reuses the existing tap_multitouch flag, tap_moved tracking,
+duration gate and tap_synth_pending duplicate suppression; no new
+state is needed. A physical BTN_MIDDLE, and a tool count from a
+device without touch tracking, passes through immediately as before.
+A DOUBLETAP release arriving after the contact has ended (the kernel
+may emit it in either order) is harmless: the terminal only reacts
+to middle-button presses.
+
+Behavior changes: the paste from a multi-finger tap now happens when
+the fingers lift instead of at touchdown (imperceptible for a tap);
+four- and five-finger taps now paste as well (QUADTAP/QUINTTAP were
+mapped to nothing before); a two-finger drag or scroll no longer
+pastes. The synthesized middle click goes through the same Shift
+bypass as every other pointer event (the 0007 patch), so
+Shift+two-finger tap still pastes inside a mouse-claiming
+application.
+
+Verified: unit tests (multitouch tap/drag scenarios), e2e (a
+two-finger tap pastes and a two-finger drag does not, in the same
+session), and Shift+two-finger tap under a mouse-claiming
+application.
+---
+ src/input/input_pointer.c | 48 ++++++++++++++++++++++++++++++++++++++++-------
+ 1 file changed, 41 insertions(+), 7 deletions(-)
+
+diff --git a/src/input/input_pointer.c b/src/input/input_pointer.c
+--- a/src/input/input_pointer.c
++++ b/src/input/input_pointer.c
+@@ -107,8 +107,13 @@ void pointer_dev_rel(struct input_dev *dev, uint16_t code, int32_t value)
+  * toolkits such as libinput. kmscon reads raw evdev, so taps would
+  * never produce a click. Synthesize one here for gestures that look
+  * like a tap: a contact that is released quickly, without moving past
+- * a small fraction of the axis range, with a single finger, and without
+- * the driver reporting a button press of its own.
++ * a small fraction of the axis range, and without the driver reporting
++ * a button press of its own. A single-finger tap synthesizes a left
++ * click; a multi-finger tap synthesizes a middle click -- the kernel
++ * raises BTN_TOOL_DOUBLETAP & co. when the second finger lands and
++ * holds the code for the whole gesture, so a two-finger drag would
++ * also look like a press; the click is therefore decided once the
++ * contact ends (see pointer_dev_button()).
+  *
+  * Devices whose driver does report tap clicks natively (Synaptics
+  * firmware, Win8-PTP clickpads) must not be double-counted:
+@@ -150,8 +155,7 @@ static void pointer_dev_tap_click(struct input_dev *dev)
+ 	bool dbl_click = false;
+ 	bool triple_click = false;
+
+-	if (dev->pointer.tap_moved || dev->pointer.tap_multitouch ||
+-	    dev->pointer.tap_native_click)
++	if (dev->pointer.tap_moved || dev->pointer.tap_native_click)
+ 		return;
+
+ 	clock_gettime(CLOCK_MONOTONIC, &tp);
+@@ -160,6 +164,21 @@ static void pointer_dev_tap_click(struct input_dev *dev)
+ 	if (elapsed >= TAP_DURATION_MS)
+ 		return;
+
++	if (dev->pointer.tap_multitouch) {
++		/*
++		 * Multi-finger tap: synthesize the middle click that the
++		 * deferred BTN_TOOL_DOUBLETAP mapping would have sent at
++		 * touchdown. A two-finger drag or scroll moves past the
++		 * threshold and never gets here, so it no longer pastes.
++		 */
++		dev->pointer.pressed_button = 1; /* Button 1 = middle */
++		pointer_dev_send_button(dev, 1, true, false, false);
++		pointer_dev_send_button(dev, 1, false, false, false);
++		dev->pointer.pressed_button = BUTTON_NONE; /* No button */
++		dev->pointer.tap_synth_pending = true;
++		return;
++	}
++
+ 	/*
+ 	 * Same click counting as a native BTN_LEFT press: two taps
+ 	 * within the click window select a word, three select the line.
+@@ -280,9 +299,10 @@ void pointer_dev_button(struct input_dev *dev, uint16_t code, int32_t value)
+
+ 	/*
+ 	 * More than one finger contacted: a multi-finger tap is not a
+-	 * left click (BTN_TOOL_DOUBLETAP & co. are mapped to the middle
+-	 * button below). The finger-count codes are not contiguous
+-	 * (QUINTTAP is 0x148, DOUBLETAP..QUADTAP are 0x14d..0x14f).
++	 * left click but a middle click, synthesized when the contact
++	 * ends (see pointer_dev_tap_click()). The finger-count codes
++	 * are not contiguous (QUINTTAP is 0x148, DOUBLETAP..QUADTAP
++	 * are 0x14d..0x14f).
+ 	 */
+ 	if (pressed && dev->pointer.touchpaddown &&
+ 	    (code == BTN_TOOL_DOUBLETAP || code == BTN_TOOL_TRIPLETAP ||
+@@ -326,6 +346,20 @@ void pointer_dev_button(struct input_dev *dev, uint16_t code, int32_t value)
+ 	case BTN_TOOL_DOUBLETAP:
+ 	case BTN_TOOL_TRIPLETAP:
+ 	case BTN_MIDDLE:
++		/*
++		 * The kernel's pointer emulation raises BTN_TOOL_DOUBLETAP
++		 * (and friends) when the second finger lands and holds the
++		 * code for the whole multi-finger gesture. Mapping the
++		 * press straight to a middle click pastes on every
++		 * two-finger drag or scroll, not just on a tap. While a
++		 * touchpad contact is being tracked, defer to the end of
++		 * the contact: pointer_dev_tap_click() synthesizes the
++		 * middle click if the gesture was tap-like. A physical
++		 * BTN_MIDDLE, or a tool count from a device without touch
++		 * tracking, passes through immediately as before.
++		 */
++		if (code != BTN_MIDDLE && dev->pointer.touchpaddown)
++			break;
+ 		dev->pointer.pressed_button = pressed ? 1 : BUTTON_NONE; /* Button 1 = middle */
+ 		pointer_dev_send_button(dev, 1, pressed, false, false);
+ 		break;

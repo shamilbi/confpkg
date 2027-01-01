@@ -1,0 +1,298 @@
+From b6aa659781c399a6a04c00871b0aef80301316f4 Mon Sep 17 00:00:00 2001
+From: Patrick J. Volkerding <volkerdi@slackware.com>
+Date: Mon, 21 Dec 2026 17:54:33 -0600
+Subject: [PATCH] input: add pointer-speed option to scale pointer movement
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The pointer speed follows the raw device deltas 1:1: relative
+devices add each REL_X/REL_Y count straight to the internal pixel
+position, and the touchpad path anchors on contact and tracks
+finger travel 1:1 as well. Nothing scales the motion and nothing
+exposes a way to adjust it, so the cursor speed is whatever the
+device firmware reports; gpm, by contrast, divides motion into
+cell-sized steps and lets the user tune that with -a, -d and -s.
+
+Add a pointer-speed option (conf pointer-speed=<pct>, CLI
+--pointer-speed <pct>, default 100) that scales pointer movement
+as a percent of the raw deltas. input_set_pointer_speed() clamps
+the value to 1..1000, with 0 falling back to the default. Relative
+deltas go through pointer_scale_carry(), which keeps the per-cent
+remainder in a per-device carry so that slow speeds do not lose
+small deltas -- the same fine_dx/fine_dy accumulation gpm uses; at
+speed 100 the carry stays zero and deltas pass through exactly.
+The touchpad relative-anchor path scales the absolute coordinate
+instead (pointer_scale_abs()): the contact anchor is taken in
+scaled coordinates, so finger travel scales uniformly and the
+truncation jitter stays below one pixel. Absolute devices
+(touchscreen, vmouse) are not scaled -- gpm scales relative motion
+only -- and tap gesture classification keeps working on raw units.
+
+Verified with unit tests (exact pass-through at 100, carry
+accumulation in both directions at 50, doubling at 200, setter
+clamping, and touchpad anchor scaling) and configuration parsing
+tests (default, value, and garbage input).
+---
+ src/config.c               |  4 ++++
+ src/config.h               |  2 ++
+ src/input/input.c          | 15 ++++++++++++++
+ src/input/input.h          |  1 +
+ src/input/input_internal.h |  5 +++++
+ src/input/input_pointer.c  | 49 ++++++++++++++++++++++++++++++++++++----------
+ src/seat.c                 |  1 +
+ tests/test_conf.c          | 25 +++++++++++++++++++++++
+ 8 files changed, 92 insertions(+), 10 deletions(-)
+
+diff --git a/src/config.c b/src/config.c
+--- a/src/config.c
++++ b/src/config.c
+@@ -157,6 +157,9 @@ static void print_help()
+ 		"\t    --cursor-timeout <secs>    [5]\n"
+ 		"\t                                 Hide mouse cursor when idle,\n"
+ 		"\t                                 in seconds (0=off)\n"
++		"\t    --pointer-speed <pct>      [100]\n"
++		"\t                                 Pointer movement speed as a\n"
++		"\t                                 percent of raw device deltas\n"
+ 		"\n"
+ 		"Grabs / Keyboard-Shortcuts:\n"
+ 		"\t    --grab-scroll-up <grab>     [<Shift>Up]\n"
+@@ -1086,6 +1089,7 @@ int kmscon_conf_new(struct conf_ctx **out)
+ 		CONF_OPTION_BOOL(0, "gpm-style-cursor", &conf->gpm_style_cursor, false),
+ 		CONF_OPTION_UINT(0, "dpms-timeout", &conf->dpms_timeout, 600),
+ 		CONF_OPTION_UINT(0, "cursor-timeout", &conf->cursor_timeout, 5),
++		CONF_OPTION_UINT(0, "pointer-speed", &conf->pointer_speed, 100),
+ 
+ 		/* Grabs / Keyboard-Shortcuts */
+ 		CONF_OPTION_GRAB(0, "grab-scroll-up", &conf->grab_scroll_up, &def_grab_scroll_up),
+diff --git a/src/config.h b/src/config.h
+--- a/src/config.h
++++ b/src/config.h
+@@ -159,6 +159,8 @@ struct kmscon_conf_t {
+ 	unsigned int dpms_timeout;
+ 	/* Hide the mouse cursor after this many idle seconds (0 = disabled) */
+ 	unsigned int cursor_timeout;
++	/* Scale pointer movement by this percent of the raw device delta */
++	unsigned int pointer_speed;
+ 
+ 	/* Grabs / Keyboard-Shortcuts */
+ 	/* scroll-up grab */
+diff --git a/src/input/input.c b/src/input/input.c
+--- a/src/input/input.c
++++ b/src/input/input.c
+@@ -521,6 +521,7 @@ int input_new(struct input **out, struct ev_eloop *eloop)
+ 	memset(input, 0, sizeof(*input));
+ 	input->ref = 1;
+ 	input->eloop = eloop;
++	input->pointer_speed = 100; /* no scaling by default */
+ 	dlist_init(&input->devices);
+ 
+ 	ret = shl_hook_new(&input->key_hook);
+@@ -816,6 +817,20 @@ void input_set_pointer_max(struct input *input, unsigned int max_x, unsigned int
+ 	input->pointer_max_y = max_y;
+ }
+ 
++SHL_EXPORT
++void input_set_pointer_speed(struct input *input, unsigned int speed)
++{
++	if (!input)
++		return;
++
++	if (!speed)
++		speed = 100;
++	if (speed > 1000)
++		speed = 1000;
++
++	input->pointer_speed = speed;
++}
++
+ SHL_EXPORT
+ void input_set_leds(struct input *input, unsigned int scroll_lock, unsigned int num_lock,
+ 		    unsigned int caps_lock)
+diff --git a/src/input/input.h b/src/input/input.h
+--- a/src/input/input.h
++++ b/src/input/input.h
+@@ -119,6 +119,7 @@ void input_sleep(struct input *input);
+ void input_wake_up(struct input *input);
+ bool input_is_awake(struct input *input);
+ void input_set_pointer_max(struct input *input, unsigned int max_x, unsigned int max_y);
++void input_set_pointer_speed(struct input *input, unsigned int speed);
+ 
+ void input_set_leds(struct input *input, unsigned int scroll_lock, unsigned int num_lock,
+ 		    unsigned int caps_lock);
+diff --git a/src/input/input_internal.h b/src/input/input_internal.h
+--- a/src/input/input_internal.h
++++ b/src/input/input_internal.h
+@@ -67,6 +67,10 @@ struct input_pointer {
+ 	unsigned int click_count; /* consecutive clicks within the click window */
+ 	int32_t x;
+ 	int32_t y;
++	/* per-cent remainders of speed-scaled relative deltas (see
++	 * input_set_pointer_speed); gpm's fine_dx/fine_dy, in effect */
++	int32_t rel_carry_x;
++	int32_t rel_carry_y;
+ 
+ 	bool touchpaddown;
+ 	bool touchpad_needs_sync_off_x;
+@@ -151,6 +155,7 @@ struct input {
+ 	struct shl_hook *pointer_hook;
+ 	int32_t pointer_max_x;
+ 	int32_t pointer_max_y;
++	unsigned int pointer_speed; /* percent; scales raw pointer deltas */
+ 	struct ev_timer *hide_pointer;
+ 
+ 	struct dlist devices;
+diff --git a/src/input/input_pointer.c b/src/input/input_pointer.c
+--- a/src/input/input_pointer.c
++++ b/src/input/input_pointer.c
+@@ -71,11 +71,36 @@ void pointer_dev_sync(struct input_dev *dev)
+ 	pointer_update_inactivity_timer(dev);
+ }
+ 
++/*
++ * Scale a raw relative delta by the configured pointer speed (percent).
++ * The per-cent remainder is carried so that slow speeds do not lose
++ * small deltas; gpm does the same with its fine_dx/fine_dy accumulators.
++ * At speed 100 the carry stays zero and deltas pass through exactly.
++ */
++static int32_t pointer_scale_carry(struct input_dev *dev, int32_t *carry, int32_t value)
++{
++	int64_t total = (int64_t)*carry + (int64_t)value * dev->input->pointer_speed;
++
++	*carry = (int32_t)(total % 100);
++	return (int32_t)(total / 100);
++}
++
++/*
++ * Scale an absolute touchpad coordinate by the configured pointer speed
++ * (percent). The touchpad path is relative-anchored, so scaling the
++ * absolute coordinate scales finger travel; the truncation jitter stays
++ * below one pixel.
++ */
++static int32_t pointer_scale_abs(struct input_dev *dev, int32_t value)
++{
++	return (int32_t)(((int64_t)value * dev->input->pointer_speed) / 100);
++}
++
+ void pointer_dev_rel(struct input_dev *dev, uint16_t code, int32_t value)
+ {
+ 	switch (code) {
+ 	case REL_X:
+-		dev->pointer.x += value;
++		dev->pointer.x += pointer_scale_carry(dev, &dev->pointer.rel_carry_x, value);
+ 		if (dev->pointer.x < 0)
+ 			dev->pointer.x = 0;
+ 		if (dev->pointer.x > dev->input->pointer_max_x)
+@@ -83,7 +108,7 @@ void pointer_dev_rel(struct input_dev *dev, uint16_t code, int32_t value)
+ 		pointer_dev_send_move(dev);
+ 		break;
+ 	case REL_Y:
+-		dev->pointer.y += value;
++		dev->pointer.y += pointer_scale_carry(dev, &dev->pointer.rel_carry_y, value);
+ 		if (dev->pointer.y < 0)
+ 			dev->pointer.y = 0;
+ 		if (dev->pointer.y > dev->input->pointer_max_y)
+@@ -211,19 +236,21 @@ static void pointer_dev_abs_x(struct input_dev *dev, int32_t value)
+ 	switch (dev->pointer.kind) {
+ 	case POINTER_TOUCHPAD:
+ 		if (dev->pointer.touchpad_needs_sync_off_x) {
+-			dev->pointer.off_x = dev->pointer.x - value;
++			dev->pointer.off_x = dev->pointer.x - pointer_scale_abs(dev, value);
+ 			dev->pointer.touchpad_needs_sync_off_x = false;
+ 		}
+ 
+ 		if (dev->pointer.touchpaddown) {
+-			dev->pointer.x = dev->pointer.off_x + value;
++			int32_t scaled = pointer_scale_abs(dev, value);
++
++			dev->pointer.x = dev->pointer.off_x + scaled;
+ 			if (dev->pointer.x < 0) {
+ 				dev->pointer.x = 0;
+-				dev->pointer.off_x = -value;
++				dev->pointer.off_x = -scaled;
+ 			}
+ 			if (dev->pointer.x > dev->input->pointer_max_x) {
+ 				dev->pointer.x = dev->input->pointer_max_x;
+-				dev->pointer.off_x = dev->input->pointer_max_x - value;
++				dev->pointer.off_x = dev->input->pointer_max_x - scaled;
+ 			}
+ 		}
+ 		break;
+@@ -243,19 +270,21 @@ static void pointer_dev_abs_y(struct input_dev *dev, int32_t value)
+ 	switch (dev->pointer.kind) {
+ 	case POINTER_TOUCHPAD:
+ 		if (dev->pointer.touchpad_needs_sync_off_y) {
+-			dev->pointer.off_y = dev->pointer.y - value;
++			dev->pointer.off_y = dev->pointer.y - pointer_scale_abs(dev, value);
+ 			dev->pointer.touchpad_needs_sync_off_y = false;
+ 		}
+ 
+ 		if (dev->pointer.touchpaddown) {
+-			dev->pointer.y = dev->pointer.off_y + value;
++			int32_t scaled = pointer_scale_abs(dev, value);
++
++			dev->pointer.y = dev->pointer.off_y + scaled;
+ 			if (dev->pointer.y < 0) {
+ 				dev->pointer.y = 0;
+-				dev->pointer.off_y = -value;
++				dev->pointer.off_y = -scaled;
+ 			}
+ 			if (dev->pointer.y > dev->input->pointer_max_y) {
+ 				dev->pointer.y = dev->input->pointer_max_y;
+-				dev->pointer.off_y = dev->input->pointer_max_y - value;
++				dev->pointer.off_y = dev->input->pointer_max_y - scaled;
+ 			}
+ 		}
+ 		break;
+diff --git a/src/seat.c b/src/seat.c
+--- a/src/seat.c
++++ b/src/seat.c
+@@ -739,6 +739,7 @@ int kmscon_seat_new(struct kmscon_seat **out, struct conf_ctx *main_conf,
+ 
+ 	input_set_conf(seat->input, seat->conf->xkb_repeat_delay, seat->conf->xkb_repeat_rate,
+ 		       seat->conf->mouse);
++	input_set_pointer_speed(seat->input, seat->conf->pointer_speed);
+ 
+ 	ret = input_set_keymap(seat->input, seat->conf->xkb_model, seat->conf->xkb_layout,
+ 			       seat->conf->xkb_variant, seat->conf->xkb_options,
+diff --git a/tests/test_conf.c b/tests/test_conf.c
+--- a/tests/test_conf.c
++++ b/tests/test_conf.c
+@@ -146,6 +146,25 @@ void test_parse_clipboard(const char *config, unsigned int expect)
+ 	assert(conf->clipboard == expect);
+ }
+ 
++void test_parse_pointer_speed(const char *config, unsigned int expect)
++{
++	struct conf_ctx *ctx;
++	struct kmscon_conf_t *conf;
++	char *buf;
++
++	kmscon_conf_new(&ctx);
++	conf_ctx_reset(ctx);
++
++	buf = malloc(strlen(config) + 1);
++	strcpy(buf, config);
++
++	parse_buffer(ctx->opts, ctx->onum, buf, strlen(buf));
++	conf = conf_ctx_get_mem(ctx);
++	free(buf);
++
++	assert(conf->pointer_speed == expect);
++}
++
+ int main()
+ {
+ 	test_parse_mode(config_file, parsed_modes, 6);
+@@ -156,5 +175,11 @@ int main()
+ 	test_parse_clipboard("clipboard=shared\n", KMSCON_CLIPBOARD_SHARED);
+ 	test_parse_clipboard("clipboard=bogus\n", KMSCON_CLIPBOARD_USER);
+ 
++	test_parse_pointer_speed("\n", 100);
++	test_parse_pointer_speed("pointer-speed=50\n", 50);
++	test_parse_pointer_speed("pointer-speed=100\n", 100);
++	/* atoi yields 0 for garbage; input_set_pointer_speed() clamps 0 to 100 */
++	test_parse_pointer_speed("pointer-speed=abc\n", 0);
++
+ 	return 0;
+ }

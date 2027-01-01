@@ -1,0 +1,113 @@
+From 9488caeeaf81bafd3843bda99e3de1f910fdd3b3 Mon Sep 17 00:00:00 2001
+From: Patrick J. Volkerding <volkerdi@slackware.com>
+Date: Sun, 20 Dec 2026 05:32:22 -0600
+Subject: [PATCH] input: restore keys held across a VT switch on wake-up
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+With Alt held down, cycling consoles gpm-style (keep Alt pressed and tap
+the Fn keys) switches once, then stops registering until Alt is released
+and pressed again. With the kernel's fbcon, the held Alt works across
+switches without interruption.
+
+The reason: kmscon closes its evdev fds while its terminal is not on the
+foreground console (input_sleep on VT leave, and HUP on revocation), so
+an Alt keydown occurring in that window never reaches kmscon. On wake-up
+uxkb_wake_up() recreates a clear XKB state (by design, to avoid sticky
+modifiers), so the following Alt+Fn taps look like bare Fn keys: they
+do not match the exact-modifier VT switch combos, and the kernel drops
+them on the K_OFF console. The comment in uxkb_wake_up() described this
+as an accepted drawback: the keys held when switching to the VT "will
+need to be pressed again".
+
+The kernel's input core keeps a per-device key bitmap (dev->key) that is
+updated on every key event no matter which clients have the device open
+and regardless of the console's keyboard mode, and EVIOCGKEY exposes
+it. So on wake-up, once a device's fd has been re-opened, query the
+bitmap and synthesize key-down events for the keys that are still
+physically held; the matching key-up events arrive normally once the
+device is open again. Held modifiers therefore survive a switch into a
+kmscon console, and Alt+Fn cycling works like it does on the kernel
+consoles. Keys released during the sleep window are correctly not
+restored -- the bitmap reflects the current physical state -- and the
+clear-state reset in uxkb_wake_up() still prevents stale state from
+accumulating.
+
+Only keyboard devices are resynchronized, and the uxkb_wake_up() comment
+is updated to match. Verified: from a getty console, with Alt held, tap
+F8 (the switch wakes kmscon and the resync restores the Alt), then tap
+F9 -- it switches now, where before both F9 taps were lost. Typing and
+release-and-repress switching after a wake-up are unaffected.
+---
+ src/input/input.c      | 35 ++++++++++++++++++++++++++++++++++-
+ src/input/input_uxkb.c |  4 ++--
+ 2 files changed, 36 insertions(+), 3 deletions(-)
+
+diff --git a/src/input/input.c b/src/input/input.c
+--- a/src/input/input.c
++++ b/src/input/input.c
+@@ -173,6 +173,34 @@ static int input_open_dev(struct input_dev *dev)
+ 	return ret;
+ }
+ 
++/*
++ * Keys that were already held down while the device was asleep are not
++ * replayed to us: evdev only delivers events that occur while the device
++ * is open. Query the device's current key state and synthesize key-down
++ * events for the keys that are still physically held, so that held
++ * modifiers (e.g. Alt held across a VT switch) are not lost. The matching
++ * key-up events arrive normally once the device is open again.
++ */
++static void input_resync_keys(struct input_dev *dev)
++{
++	unsigned long keybits[NLONGS(KEY_CNT)] = {0};
++	unsigned int i;
++	int ret;
++
++	ret = ioctl(dev->rfd, EVIOCGKEY(sizeof(keybits)), keybits);
++	if (ret < 0) {
++		log_warn("cannot query key state of %s (%d): %m", dev->node, errno);
++		return;
++	}
++
++	for (i = 0; i < KEY_CNT; i++) {
++		if (input_bit_is_set(keybits, i)) {
++			log_debug("restoring held key %u on %s", i, dev->node);
++			notify_event(dev, EV_KEY, i, 1);
++		}
++	}
++}
++
+ static int input_wake_up_dev(struct input_dev *dev)
+ {
+ 	int ret;
+@@ -761,8 +789,13 @@ void input_wake_up(struct input *input)
+ 		}
+ 
+ 		ret = input_wake_up_dev(dev);
+-		if (ret)
++		if (ret) {
+ 			input_free_dev(dev);
++			continue;
++		}
++
++		if (dev->capabilities & DEVICE_HAS_KEYS)
++			input_resync_keys(dev);
+ 	}
+ 	input->awake = true;
+ }
+diff --git a/src/input/input_uxkb.c b/src/input/input_uxkb.c
+--- a/src/input/input_uxkb.c
++++ b/src/input/input_uxkb.c
+@@ -557,8 +557,8 @@ void uxkb_wake_up(struct input *input)
+ 	 * On VT re-entry, there are some race conditions about the state of the key
+ 	 * So to avoid sticky modifiers, save only the "locked mods" (like Ver Num)
+ 	 * and recreate a new clear state.
+-	 * The drawback is that the keys that are held when you switch to this VT
+-	 * will need to be pressed again.
++	 * Keys that are still physically held are restored from the device's key
++	 * state by input_resync_keys() in input.c once the devices are re-opened.
+ 	 */
+ 	locked_mods = xkb_state_serialize_mods(input->state, XKB_STATE_MODS_LOCKED);
+ 	locked_layout = xkb_state_serialize_layout(input->state, XKB_STATE_LAYOUT_LOCKED);
