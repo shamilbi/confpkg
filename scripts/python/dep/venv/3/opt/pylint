@@ -2,4 +2,5 @@
 
 PythonInstallBins=(
     pylint
+    isort
 )
