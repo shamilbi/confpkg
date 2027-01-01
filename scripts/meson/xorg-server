@@ -42,23 +42,12 @@ pkg_pre_configure() {
     # Fix a segfault in xorg-server-1.20.0. Odds are good this will be fixed in
     # the next xorg-server and will no longer apply then.
     pkg_patch_f3 fix-nouveau-segfault.diff.gz 1 || return 1
-    # # Default font paths to be used by the X server:
-    # local relpath=(
-    #     # relative to /usr/share/fonts
-    #     misc local TTF OTF Type1 CID
-    #     75dpi/:unscaled
-    #     100dpi/:unscaled
-    #     75dpi 100dpi cyrillic
-    # )
-    # local i fontpath
-    # for i in "${relpath[@]}"; do
-    #     fontpath+=",$FontsDir/$i"
-    # done
-    # fontpath=${fontpath:1} # -first comma
-    # ConfigureOpts+=(
-    #     # --with-default-font-path="${fontpath}"
-    #     -Ddefault_font_path="${fontpath}"
-    # )
+    # Xorg.wrap's console check looks for a VT char device (major 4) on
+    # stdin/stdout/stderr; a shell running under kmscon has a pty instead,
+    # even though the session sits on a real VT.  Recognize an init-spawned
+    # kmscon in the ancestry as a console session (requiring ppid 1 keeps
+    # the check from being spoofed by a lookalike process).
+    pkg_patch_f3 xorg-server.xorg-wrapper.console.if.kmscon.pty.diff.gz 1 || return 1
 }
 
 pkg_post_install() {
