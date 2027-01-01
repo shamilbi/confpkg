@@ -79,6 +79,7 @@ GoDir=$LibDir/go
 ManDir=/usr/man
 InfoDir=/usr/info
 DocDir0=/usr/doc
+VarDir=/var
 
 Python=python3
 # BuildForPython=(python3.12 python3.14)
