@@ -6,6 +6,7 @@ MakeOpts=(
     --release
 )
 RustInstallBins=()
+RustTarget=
 
 # InstallOpts=(
 #     --color never
@@ -18,11 +19,15 @@ unset -v pkg_configure
 
 pkg_make() {
     pkg_set_rust_env
-    cargo build "${MakeOpts[@]}"
+    [[ $RustTarget ]] && MakeOpts+=(--target "$RustTarget")
+    env "${MakeEnv[@]}" cargo build "${MakeOpts[@]}"
 }
 
 pkg_install() {
-    local dir=target/release
+    local dir=target
+    [[ $RustTarget ]] && dir+=/$RustTarget
+    dir+=/release
+
     local bindir=${DestDir}${BinDir}
     local f1
     if ((${#RustInstallBins[*]})); then
