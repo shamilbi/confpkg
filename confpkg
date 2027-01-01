@@ -7,8 +7,8 @@
 # SC2034 (warning): Var appears unused. Verify use (or export if used externally).
 # . <file>: SC1090 (warning): ShellCheck can't follow non-constant source. Use a directive to specify location.
 
-Home=$(dirname "$(realpath "$0")")
-. "$Home/env.sh" || exit 1
+Home=$(dirname "$(realpath -- "$0")")
+. "$Home"/env.sh || exit 1
 
 usage() {
     echo "\
@@ -962,6 +962,7 @@ pkg_set_destdir_() {
     FontsDir2=$DestDir$FontsDir
     PkgsLddDir2=$DestDir$PkgsLddDir
     GoDir2=$DestDir$GoDir
+    VarDir2=$DestDir$VarDir
 }
 
 pkg_check_tgzfile_() {
