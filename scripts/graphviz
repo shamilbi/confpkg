@@ -6,6 +6,15 @@ pkg_set_python python3
 
 [[ $X ]] && ConfigureOpts+=(--with-x) || ConfigureOpts+=(--without-x)
 
+pkg_pre_configure() {
+    # swig-4.5
+    local f1=configure.ac
+    # AC_CHECK_PROG(SWIG,swig,swig)
+    # ->
+    # AC_CHECK_PROG(SWIG,swig-4.5,swig-4.5)
+    sed -i -e 's|AC_CHECK_PROG(SWIG,.*)$|AC_CHECK_PROG(SWIG,swig-4.5,swig-4.5)|' "$f1"
+}
+
 pkg_post_install() {
     # Slackware
     # Install config file for PHP:
