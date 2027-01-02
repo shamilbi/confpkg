@@ -1,0 +1,37 @@
+From 73a8b9018d3bca932210b818cb0bd5dd760fe1bd Mon Sep 17 00:00:00 2001
+From: Patrick J. Volkerding <volkerdi@slackware.com>
+Date: Fri, 01 Jan 2027 16:11:32 -0600
+Subject: [PATCH] docs: document --natural-scrolling in the man page
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The --natural-scrolling option is recognized by kmscon and documented
+in kmscon.conf.5, but it was missing from the kmscon.1 man page.  It
+seemed to be missing from the upstream man page as well, so we might as
+well fix it while we're at it.  Add the entry to kmscon.1, mirroring the
+wording used in kmscon.conf.5.
+---
+ docs/man/kmscon.1.xml.in | 10
+ 1 file changed, 10 insertion(+)
+
+diff --git a/docs/man/kmscon.1.xml.in b/docs/man/kmscon.1.xml.in
+--- a/docs/man/kmscon.1.xml.in
++++ b/docs/man/kmscon.1.xml.in
+@@ -395,6 +395,16 @@
+       </varlistentry>
+ 
+       <varlistentry>
++        <term><option>--natural-scrolling</option></term>
++        <listitem>
++          <para>Invert the mouse wheel direction (natural scrolling).
++                When enabled, scrolling up with the wheel scrolls down and vice versa.
++                (default: off)
++          </para>
++        </listitem>
++      </varlistentry>
++
++      <varlistentry>
+         <term><option>--soft-cursor</option></term>
+         <listitem>
+           <para>Force software cursor, if hardware cursor is not working properly.

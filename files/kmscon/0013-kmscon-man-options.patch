@@ -1,0 +1,128 @@
+From 66c644790bd3c27737941ee19dd2e19ba071d8c8 Mon Sep 17 00:00:00 2001
+From: Patrick J. Volkerding <volkerdi@slackware.com>
+Date: Fri, 01 Jan 2027 16:07:07 -0600
+Subject: [PATCH] docs: document the new options in the man pages
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The patch set adds four options without documenting them in the man
+pages: the clipboard sharing mode, the cursor idle timeout, the
+GPM-style cursor, and the pointer speed.  Add entries for them to
+kmscon.1 and kmscon.conf.5, following the wording of the examples in
+kmscon.conf.
+---
+ docs/man/kmscon.1.xml.in        | 45
+ docs/man/kmscon.conf.5.xml.in   | 45
+ 2 files changed, 90 insertions(+)
+
+diff --git a/docs/man/kmscon.1.xml.in b/docs/man/kmscon.1.xml.in
+--- a/docs/man/kmscon.1.xml.in
++++ b/docs/man/kmscon.1.xml.in
+@@ -404,6 +404,51 @@
+       </varlistentry>
+ 
+       <varlistentry>
++        <term><option>--gpm-style-cursor</option></term>
++        <listitem>
++          <para>Draw the mouse cursor GPM-style: highlight the character cell
++                under the pointer by complementing its colors, like the
++                kernel-based GPM does (default: off).
++          </para>
++        </listitem>
++      </varlistentry>
++
++      <varlistentry>
++        <term><option>--cursor-timeout {secs}</option></term>
++        <listitem>
++          <para>Hide the mouse cursor when idle, in seconds (default: 5).
++                Set to 0 to disable.
++          </para>
++        </listitem>
++      </varlistentry>
++
++      <varlistentry>
++        <term><option>--pointer-speed {pct}</option></term>
++        <listitem>
++          <para>Pointer movement speed as a percent of the raw device deltas
++                (lower = slower; 100 = default, no scaling). Values are clamped
++                to 1..1000, and 0 falls back to the default (default: 100).
++          </para>
++        </listitem>
++      </varlistentry>
++
++      <varlistentry>
++        <term><option>--clipboard {mode}</option></term>
++        <listitem>
++          <para>Clipboard sharing mode between kmscon instances (default: user).
++                <literal>private</literal> keeps copies within the instance;
++                <literal>user</literal> shares between instances of the same
++                user; <literal>shared</literal> shares between all instances and
++                users: the clipboard file is then world-readable (0644) and its
++                directory world-writable and not sticky (0777), so any user can
++                read and replace the clipboard at any time. The
++                <literal>shared</literal> mode is insecure and only suitable on
++                a machine where every user is trusted.
++          </para>
++        </listitem>
++      </varlistentry>
++
++      <varlistentry>
+         <term><option>--dpms-timeout</option></term>
+         <listitem>
+           <para>Set screen timeout in seconds (default: 600 = 10 minutes).
+diff --git a/docs/man/kmscon.conf.5.xml.in b/docs/man/kmscon.conf.5.xml.in
+--- a/docs/man/kmscon.conf.5.xml.in
++++ b/docs/man/kmscon.conf.5.xml.in
+@@ -336,6 +336,51 @@
+       </varlistentry>
+ 
+       <varlistentry>
++        <term><option>gpm-style-cursor</option></term>
++        <listitem>
++          <para>Draw the mouse cursor GPM-style: highlight the character cell
++                under the pointer by complementing its colors, like the
++                kernel-based GPM does (default: off).
++          </para>
++        </listitem>
++      </varlistentry>
++
++      <varlistentry>
++        <term><option>cursor-timeout</option></term>
++        <listitem>
++          <para>Hide the mouse cursor when idle, in seconds (default: 5).
++                Set to 0 to disable.
++          </para>
++        </listitem>
++      </varlistentry>
++
++      <varlistentry>
++        <term><option>pointer-speed</option></term>
++        <listitem>
++          <para>Pointer movement speed as a percent of the raw device deltas
++                (lower = slower; 100 = default, no scaling). Values are clamped
++                to 1..1000, and 0 falls back to the default (default: 100).
++          </para>
++        </listitem>
++      </varlistentry>
++
++      <varlistentry>
++        <term><option>clipboard</option></term>
++        <listitem>
++          <para>Clipboard sharing mode between kmscon instances (default: user).
++                <literal>private</literal> keeps copies within the instance;
++                <literal>user</literal> shares between instances of the same
++                user; <literal>shared</literal> shares between all instances and
++                users: the clipboard file is then world-readable (0644) and its
++                directory world-writable and not sticky (0777), so any user can
++                read and replace the clipboard at any time. The
++                <literal>shared</literal> mode is insecure and only suitable on
++                a machine where every user is trusted.
++          </para>
++        </listitem>
++      </varlistentry>
++
++      <varlistentry>
+         <term><option>dpms-timeout</option></term>
+         <listitem>
+           <para>Set screen timeout in seconds (default: 600 = 10 minutes).

@@ -53,6 +53,12 @@ pkg_pre_configure() {
     # line, so a soft-wrapped command line survives the copy; two or more
     # trailing blanks mean a real line break and separate:
     pkg_patch_f3 0012-kmscon-join-selection-lines.patch 1 || return 1
+    # document the four options the patch set adds (clipboard sharing, the
+    # cursor idle timeout, the GPM-style cursor, and the pointer speed) in
+    # the man pages, following the wording of the examples in kmscon.conf:
+    pkg_patch_f3 0013-kmscon-man-options.patch 1 || return 1
+    # document --natural-scrolling in the man page as well:
+    pkg_patch_f3 0014-kmscon-man-natural-scrolling.patch 1 || return 1
 }
 
 pkg_post_install() {
