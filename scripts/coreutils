@@ -1,8 +1,5 @@
 #!/bin/bash
 
-unset -v ProtectDirs
-ProtectFiles=(/etc/DIR_COLORS)
-
 # Slackware
 # "wc" and "cksum" can make use of AVX, but since the kernel has added a
 # mitigation that makes AVX seem to be available when it really isn't,
@@ -28,9 +25,9 @@ ConfigureOpts+=(
 pkg_pre_configure() {
     # Slackware
     # Patch uname to correctly display CPU information:
-    pkg_patch_f3 coreutils.uname.diff.gz 1 || return 1
+    pkg_patch_f3 coreutils.uname.diff 1 || return 1
     # Revert change to ls quoting style introduced in coreutils-8.25:
-    pkg_patch_f3 no_ls_quoting.patch.gz 1 || return 1
+    pkg_patch_f3 no_ls_quoting.patch 1 || return 1
     if (($(pkg_cmp_versions "$Version" "9.13") < 0)); then
         # Revert to the env quoting style behaviour from coreutils=9.11:
         pkg_patch_f3 410f48719c378c1812ecd26d5a80a5f1144e2222.patch 1 --backup --suffix=.orig || return 1
@@ -109,5 +106,8 @@ pkg_install_doc() {
 pkg_read2var pkg_post_installpkg <<EOF
 # Slackware
 # This is needed to prevent installpkg from trippping over itself:
+# We're already leaving here and this change is only within installpkg's
+# scope anyway so I'm not sure what corner case we thought this fixed...
+# but in case it does something helpful might as well not remove it.
 PATH=/bin:\$PATH
 EOF
